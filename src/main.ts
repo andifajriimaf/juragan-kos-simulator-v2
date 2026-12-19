@@ -68,6 +68,7 @@ import {
 import { shouldGuardBuyBedFirst } from './game/core/qaResilience';
 import { DEFAULT_CAMERA_PRESET, isCameraDistancePreset } from './controls/cameraPresets';
 import { clearPhoneBadge, pushPhoneBadge, syncPhoneBadgeSeen } from './game/core/phoneBadge';
+import type { DailyTaskId } from './game/core/dailyTaskList';
 import {
   computeRoomRent,
   EXTERIOR_PAINT_CATALOG,
@@ -254,6 +255,8 @@ import {
 } from './ui/interactions/plantsPetsAndNpcs';
 import { performTrashInteraction, performWeedInteraction, performYardChoreInteraction, type YardTrashHost } from './ui/interactions/yardTrash';
 import { performDispenserInteraction, type KioskHost } from './ui/interactions/kiosk';
+import { performNoticeBoardInteraction, type TerraceNoticeHost } from './ui/interactions/terraceNotice';
+import { computeTerraceNotice } from './game/core/terraceNotice';
 import {
   performFurnitureSlotInteraction,
   performLampInteraction,
@@ -367,6 +370,10 @@ class JuraganKosGame {
   private elFloatLayer = document.getElementById('float-feedback-layer');
   private elPhotoModeBar = document.getElementById('photo-mode-bar');
   private elPhotoModeHint = document.getElementById('photo-mode-hint');
+  private elCameraPanel = document.getElementById('camera-panel');
+  private elCamMenuBtn = document.getElementById('btn-cam-menu');
+  /** Panel lipat kamera (Kamera/Foto/Preset) terbuka dari tombol di dock. */
+  private cameraPanelOpen = false;
   /** Mode Foto aktif: waktu & simulasi dibekukan, HUD disembunyikan, kamera bebas. */
   private photoModeActive = false;
   private cameraPresetBtns: HTMLButtonElement[] = [];
@@ -535,7 +542,9 @@ class JuraganKosGame {
       220
     );
 
-    setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+    // Desktop boleh anisotropi 8 (tekstur tajam saat dilihat miring); HP dibatasi 4 demi suhu.
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    setTextureMaxAnisotropy(this.isMobileDevice ? Math.min(4, maxAniso) : maxAniso);
     this.world = new KosWorld();
     let savedGfx: string | null = null;
     try {
@@ -810,7 +819,95 @@ class JuraganKosGame {
       ...this.phonePlantCallbacks(),
       ...this.phoneLoanCallbacks(),
       ...this.phoneThemeCallbacks(),
+      ...this.phoneTaskCallbacks(),
     };
+  }
+
+  /** Callback aplikasi Tugas di HP Juragan: ketuk baris tugas harian. */
+  private phoneTaskCallbacks(): Pick<PhoneCallbacks, 'onTapDailyTask'> {
+    return {
+      onTapDailyTask: (taskId) => this.handleDailyTaskTap(taskId),
+    };
+  }
+
+  /** Ketuk baris Tugas Harian: langsung kerjakan atau arahkan ke lokasinya. */
+  private handleDailyTaskTap(taskId: DailyTaskId) {
+    const st = this.state;
+    const chores = this.ensureDailyChores();
+    if (taskId === 'sweep') {
+      if (chores.sweptMorning) {
+        sfx.playClick();
+        this.toast('Sapu halaman pagi sudah beres hari ini ✓');
+        return;
+      }
+      if (st.timeOfDay >= 14) {
+        sfx.playAlert();
+        this.toast('Sapu halaman dikerjakan pagi (sebelum 14.00) — besok pagi ya!', 'warn');
+        return;
+      }
+      this.phone.close();
+      performYardChoreInteraction(this.yardTrashHost());
+      return;
+    }
+    if (taskId === 'water') {
+      if (chores.wateredAfternoon) {
+        sfx.playClick();
+        this.toast('Siram tanaman & rapikan teras sore sudah beres hari ini ✓');
+        return;
+      }
+      if (st.timeOfDay < 14) {
+        sfx.playAlert();
+        this.toast('Siram tanaman & rapikan teras bisa dikerjakan sore (mulai 14.00).', 'warn');
+        return;
+      }
+      this.phone.close();
+      performYardChoreInteraction(this.yardTrashHost());
+      return;
+    }
+    if (taskId === 'coffee') {
+      if (chores.coffeeSoldCount >= 3) {
+        sfx.playClick();
+        this.toast('Traktir kopi sudah 3× hari ini ✓');
+        return;
+      }
+      const roomIdx = st.rooms.findIndex((r) => Boolean(r.tenant));
+      if (roomIdx < 0) {
+        sfx.playAlert();
+        this.toast('Belum ada penghuni — isi kamar dulu buat traktir kopi hangat.', 'warn');
+        return;
+      }
+      this.phone.close();
+      this.openTenantModal(roomIdx);
+      return;
+    }
+    // Antar paket Ojol/COD ke kamar penghuni.
+    if (chores.codDelivered) {
+      sfx.playClick();
+      this.toast('Paket COD hari ini sudah diantar ✓');
+      return;
+    }
+    const order = st.ojolOrder;
+    if (!order || !order.active) {
+      sfx.playAlert();
+      this.toast('Belum ada paket Ojol/COD buat diantar hari ini.', 'warn');
+      return;
+    }
+    const room = st.rooms[order.roomIndex];
+    if (!order.pickedUp) {
+      this.phone.close();
+      sfx.playClick();
+      this.toast(`Ambil dulu paket ${order.itemLabel} di gerbang depan, lalu antar ke Kamar ${room?.id ?? order.roomIndex + 101}.`, 'warn');
+      return;
+    }
+    if (order.placedAtDoor) {
+      this.phone.close();
+      sfx.playClick();
+      this.toast(`Paket sudah di depan pintu Kamar ${room?.id ?? order.roomIndex + 101} — buka HP → WA buat kabari ${order.tenantName}.`);
+      return;
+    }
+    this.phone.close();
+    if (room?.tenant) this.openTenantModal(order.roomIndex);
+    else this.toast(`Antar ${order.itemLabel} ke Kamar ${room?.id ?? order.roomIndex + 101}.`, 'warn');
   }
 
   private phoneWaCallbacks(): Pick<PhoneCallbacks, 'onResolvePaidComplaint' | 'onClaimWishReward' | 'onOpenShop' | 'onSendRentReminder' | 'onQuickReplyWa' | 'onResolveRentNegotiation' | 'onBuDewiWaAction' | 'onNotifyDoorPackage' | 'onMarkWaRead'> {
@@ -2016,11 +2113,27 @@ class JuraganKosGame {
     this.bindWorldClick();
     this.bindTouchButtons();
     this.bindKeyboardShortcuts();
+    // Klik/tap di luar panel kamera menutup panelnya lagi.
+    window.addEventListener('pointerdown', (e) => {
+      if (!this.cameraPanelOpen) return;
+      const target = e.target instanceof Node ? e.target : null;
+      if (target && (this.elCameraPanel?.contains(target) || this.elCamMenuBtn?.contains(target))) return;
+      this.setCameraPanelOpen(false);
+    }, { signal: this.uiAbort.signal });
   }
 
-  /** Tiga tombol preset jarak kamera di dock HUD (dekat / sedang / lebar). */
+  /** Buka/tutup panel lipat kamera (Kamera, Foto, preset jarak) di samping dock. */
+  private setCameraPanelOpen(open: boolean): void {
+    if (this.cameraPanelOpen === open) return;
+    this.cameraPanelOpen = open;
+    this.elCameraPanel?.classList.toggle('hidden', !open);
+    this.elCamMenuBtn?.classList.toggle('active', open);
+    this.elCamMenuBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  /** Tiga tombol preset jarak kamera di panel kamera HUD (dekat / sedang / lebar). */
   private bindCameraPresetButtons(): void {
-    const btns = document.querySelectorAll<HTMLButtonElement>('#hud-dock [data-cam-preset]');
+    const btns = document.querySelectorAll<HTMLButtonElement>('#camera-panel [data-cam-preset]');
     for (const btn of Array.from(btns)) {
       this.cameraPresetBtns.push(btn);
       btn.addEventListener('click', () => {
@@ -2372,6 +2485,11 @@ class JuraganKosGame {
       this.openPhone();
     });
 
+    document.getElementById('btn-cam-menu')?.addEventListener('click', () => {
+      sfx.playClick();
+      this.setCameraPanelOpen(!this.cameraPanelOpen);
+    });
+
     document.getElementById('btn-cam')!.addEventListener('click', () => {
       sfx.playClick();
       const mode = this.controls.toggleCameraMode();
@@ -2694,8 +2812,9 @@ class JuraganKosGame {
     this.updateHUD();
   }
 
-  private openPhone(tab: 'home' | 'wa' | 'calendar' | 'billing' | 'bank' | 'shop' | 'renovasi' | 'staf' = 'home') {
+  private openPhone(tab: 'home' | 'wa' | 'calendar' | 'billing' | 'bank' | 'shop' | 'renovasi' | 'staf' | 'rival' = 'home') {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     // HP dibuka: notifikasi dianggap sudah dilihat, badge merah hilang.
     const badgeCleared = clearPhoneBadge(this.state);
     if (badgeCleared) {
@@ -3061,6 +3180,7 @@ class JuraganKosGame {
   private enterPhotoMode() {
     if (this.photoModeActive || !this.started || this.modalOpen || this.phone.visible || this.dialogue.visible) return;
     this.photoModeActive = true;
+    this.setCameraPanelOpen(false);
     this.controls.releasePointerLock();
     this.controls.enterPhotoMode();
     this.world.setPlayerWalking(false);
@@ -3095,6 +3215,7 @@ class JuraganKosGame {
 
   openModal(title: string, html: string) {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     this.dialogue.close(true);
     if (this.phone.visible) this.phone.close();
     if (!this.modalOpen && document.activeElement instanceof HTMLElement) {
@@ -3193,6 +3314,9 @@ class JuraganKosGame {
       isTenantInsideRoom: (roomIdx) => this.world.isTenantRigInsideRoom(roomIdx),
       isTenantSleeping: (roomIdx) => this.world.isTenantRigSleeping(roomIdx),
       recordDailyActivity: () => this.recordDailyActivity(),
+      markCodDelivered: () => {
+        this.ensureDailyChores().codDelivered = true;
+      },
     };
   }
 
@@ -3233,6 +3357,14 @@ class JuraganKosGame {
       openQuickRepairMinigame: (title, desc, onDone) => this.openQuickRepairMinigame(title, desc, onDone),
       playPlayerGesture: (gesture, duration) => this.world.playPlayerGesture(gesture, duration),
       spawnPlayerFeedback: (kind) => this.world.spawnPlayerFeedback(kind),
+    };
+  }
+
+  /** Bagian kelas yang dipakai papan pengumuman di dinding teras. */
+  private noticeBoardHost(): TerraceNoticeHost {
+    return {
+      currentState: () => this.state,
+      openPhone: (tab) => this.openPhone(tab),
     };
   }
 
@@ -3411,6 +3543,10 @@ class JuraganKosGame {
       }
       case 'dispenser_galon': {
         performDispenserInteraction(this.kioskHost(), target);
+        break;
+      }
+      case 'notice_board': {
+        performNoticeBoardInteraction(this.noticeBoardHost());
         break;
       }
       case 'wifi': {
@@ -4976,6 +5112,8 @@ class JuraganKosGame {
 
   private updateHUD() {
     updateHUD(this.hudUpdateHost());
+    // Papan pengumuman teras ikut pengingat paling penting hari ini (gambar ulang hanya saat berubah).
+    this.world.setTerraceNotice(computeTerraceNotice(this.state));
   }
 
   /** Host HUD: elemen DOM, cache nilai terakhir, & aksi pill peringatan. */
@@ -5493,6 +5631,7 @@ class JuraganKosGame {
 
   private openPauseMenu() {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     this.modalOpen = true;
     this.controls.setEnabled(false);
     const info = pauseMenuText({
@@ -5527,6 +5666,7 @@ class JuraganKosGame {
 
   private returnToMainMenu() {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     this.started = false;
     this.titleScreenFrozen = false;
     this.titleBootFramesLeft = 1;
