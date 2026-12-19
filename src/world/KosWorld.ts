@@ -98,12 +98,14 @@ import { loadRealisticPropsWorld } from './realisticPropsLoader';
 import { SeasonalFoliageSystem } from './seasonalFoliageSystem';
 import { OJOL_RIDER_SEAT_Y, updateOjolSystem, type OjolSystemHost } from './ojolSystem';
 import { buildKosBuildingMesh, type KosBuildingHost } from './kosBuildingBuilder';
+import { setRoofAccentTheme, type RoofAccentTiles } from './roofAccentTiles';
 import { updateStaffSystem, type StaffSystemHost } from './staffSystem';
 import { updateProspectiveFlowSystem, type ProspectiveFlowHost } from './prospectiveFlowSystem';
 import { buildRoomVipExtrasGroup } from './roomVipExtrasBuilder';
 import { buildLaundryBasketMesh } from './laundryBasketMesh';
 import { syncPlayerCarryPropsVisuals, updatePlayerCarryKresekHand } from './playerCarryVisuals';
 import { stepFountainAnimation, stepPetsAnimation, type FountainAnimHost, type PetsAnimHost } from './yardAmbientAnimations';
+import { stepGardenLifeAnimation, type ButterflyRef, type FernSwayRef, type GardenLifeHost } from './gardenLifeSystem';
 import { stepCameraOcclusionFade, type CameraOcclusionHost } from './cameraOcclusionSystem';
 import { syncStaffActorsVisual } from './staffActorSync';
 import {
@@ -125,6 +127,8 @@ import {
 import { EXTERIOR_PAINT_CATALOG, getWallPaint, KOS_THEME_CATALOG, roomHasBed } from '../data/data';
 import { ALL_FURNITURE_TYPES } from '../game/core/furniture';
 import { recordRuntimeError } from '../game/core/errorLog';
+
+const CLASSIC_KOS_THEME = KOS_THEME_CATALOG.find((theme) => theme.id === 'klasik')!;
 
 function logAssetError(context: string, err: unknown): void {
   console.error(context, err);
@@ -153,14 +157,13 @@ function logAssetError(context: string, err: unknown): void {
 import {
   makeAbandonedWallTexture,
   makeAsphaltBumpTexture,
-  makeNeutralWallTexture,
   makeAsphaltTexture,
   makeBumpTexture,
   makeCrackedCementTexture,
   makeGrassTexture,
-  makeRoofTexture,
+  getKosRoofTexture,
+  getKosWallTexture,
   makeWarmFloorTexture,
-  makeWallTexture,
   makeWoodTexture,
 } from './stylized';
 import { getDetailTexture, pickDetailKind } from './detailTextures';
@@ -262,8 +265,6 @@ export class KosWorld {
   private starterRoofPatchGroup = new THREE.Group();
   private starterRenovatedGroup = new THREE.Group();
   private starterWallMat: THREE.MeshStandardMaterial | null = null;
-  private starterCleanWallTex: THREE.Texture | null = null;
-  private starterNeutralWallTex: THREE.Texture | null = null;
   private starterAbandonedWallTex: THREE.Texture | null = null;
   private exteriorFenceMat: THREE.MeshStandardMaterial | null = null;
   private starterVerandaMat: THREE.MeshStandardMaterial | null = null;
@@ -271,6 +272,10 @@ export class KosWorld {
   private starterAbandonedVerandaTex: THREE.Texture | null = null;
   private starterRoofMat: THREE.MeshStandardMaterial | null = null;
   private starterRibMat: THREE.MeshStandardMaterial | null = null;
+  private starterRidgeMat: THREE.MeshStandardMaterial | null = null;
+  private roofAccentTiles: RoofAccentTiles | null = null;
+  private starterGutterMat: THREE.MeshStandardMaterial | null = null;
+  private starterFasciaMat: THREE.MeshStandardMaterial | null = null;
   private sultanFx!: SultanThemeFx;
   private ceilingMesh!: THREE.Mesh;
   private tamanMewahGroup = new THREE.Group();
@@ -279,6 +284,9 @@ export class KosWorld {
   private oldGardenBench: THREE.Group | null = null;
   private kolamMewahKoi: { mesh: THREE.Group; radius: number; speed: number; phase: number }[] = [];
   private kolamMewahRipples: THREE.Mesh[] = [];
+  private readonly tamanFerns: FernSwayRef[] = [];
+  private readonly kolamFerns: FernSwayRef[] = [];
+  private readonly tamanButterflies: ButterflyRef[] = [];
   private kolamMewahDrops: { mesh: THREE.Mesh; angle: number; phase: number; tier: number }[] = [];
   private fountainDrops: THREE.Mesh[] = [];
   private fountainRipples: THREE.Mesh[] = [];
@@ -498,6 +506,8 @@ export class KosWorld {
   private talkingTenantRoomIndex: number | null = null;
   private rain = new RainParticles();
   private rainWetness = new RainWetness();
+  /** Material atap genteng, teras, & pagar yang ikut basah saat hujan. */
+  private readonly rainWetExtMats: THREE.MeshStandardMaterial[] = [];
   private roadMat: THREE.MeshStandardMaterial | null = null;
   private roadTileMat: THREE.MeshStandardMaterial | null = null;
   private yardFloorMat: THREE.MeshStandardMaterial | null = null;
@@ -683,6 +693,7 @@ export class KosWorld {
 
     this.buildEnvironment();
     this.buildKosBuilding();
+    this.collectRainWetGroup(this.blockBRoof);
     this.buildYardAndProps();
     this.loadRealisticProps();
     this.seasonalFoliage.init(this.scene);
@@ -1119,10 +1130,6 @@ export class KosWorld {
             : kind === 'serve_coffee'
               ? 'serve_coffee'
               : 'water';
-      this.playerRig.playGesture(gesture, duration);
-    }
-    if (kind && this.playerRig?.playGesture) {
-      const gesture = kind === 'broom' ? 'sweep' : kind === 'coffee' ? 'sip' : 'water';
       this.playerRig.playGesture(gesture, duration);
     }
   }
@@ -1604,7 +1611,6 @@ export class KosWorld {
     // Stage 2 (Cat Eksterior): Semua hilang -> starterRenovatedGroup (papan Tamu Wajib Lapor, keran air).
     // Stage 3 (fasad_mewah): Kos Berkah Residence modern mewah!
     if (this.starterWallMat) {
-      this.starterCleanWallTex = this.starterWallMat.map;
       this.starterAbandonedWallTex = makeAbandonedWallTexture();
       this.starterWallMat.map = this.starterAbandonedWallTex;
       this.starterWallMat.needsUpdate = true;
@@ -1834,11 +1840,19 @@ export class KosWorld {
       get starterWallMat() { return self.starterWallMat; },
       set starterWallMat(v) { self.starterWallMat = v; },
       get starterVerandaMat() { return self.starterVerandaMat; },
-      set starterVerandaMat(v) { self.starterVerandaMat = v; },
+      set starterVerandaMat(v) { self.starterVerandaMat = v; self.addRainWetExt(v); },
       get starterRoofMat() { return self.starterRoofMat; },
-      set starterRoofMat(v) { self.starterRoofMat = v; },
+      set starterRoofMat(v) { self.starterRoofMat = v; self.addRainWetExt(v); },
       get starterRibMat() { return self.starterRibMat; },
-      set starterRibMat(v) { self.starterRibMat = v; },
+      set starterRibMat(v) { self.starterRibMat = v; self.addRainWetExt(v); },
+      get starterRidgeMat() { return self.starterRidgeMat; },
+      set starterRidgeMat(v) { self.starterRidgeMat = v; self.addRainWetExt(v); },
+      get roofAccentTiles() { return self.roofAccentTiles; },
+      set roofAccentTiles(v) { self.roofAccentTiles = v; },
+      get starterGutterMat() { return self.starterGutterMat; },
+      set starterGutterMat(v) { self.starterGutterMat = v; self.addRainWetExt(v); },
+      get starterFasciaMat() { return self.starterFasciaMat; },
+      set starterFasciaMat(v) { self.starterFasciaMat = v; self.addRainWetExt(v); },
       get ceilingMesh() { return self.ceilingMesh; },
       set ceilingMesh(v) { self.ceilingMesh = v; },
       get roofGroup() { return self.roofGroup; },
@@ -2174,6 +2188,9 @@ export class KosWorld {
         kolamMewahDrops: this.kolamMewahDrops,
         kolamMewahKoi: this.kolamMewahKoi,
         kolamMewahRipples: this.kolamMewahRipples,
+        tamanFerns: this.tamanFerns,
+        kolamFerns: this.kolamFerns,
+        tamanButterflies: this.tamanButterflies,
         mat: (color, roughness, map) => this.mat(color, roughness, map),
         addBox: (w, h, d, x, y, z, material, parent, castShadow, receiveShadow) =>
           this.addBox(w, h, d, x, y, z, material, parent, castShadow, receiveShadow),
@@ -2384,7 +2401,7 @@ export class KosWorld {
         blockBRoof: this.blockBRoof,
         sideBusinessGroup: this.sideBusinessGroup,
         get exteriorFenceMat() { return self.exteriorFenceMat; },
-        set exteriorFenceMat(v) { self.exteriorFenceMat = v; },
+        set exteriorFenceMat(v) { self.exteriorFenceMat = v; self.addRainWetExt(v); },
         starterVerandaMat: this.starterVerandaMat,
         get yardBMat() { return self.yardBMat; },
         set yardBMat(v) { self.yardBMat = v; },
@@ -2439,7 +2456,7 @@ export class KosWorld {
       kumuhDecalGroup: this.kumuhDecalGroup,
       currentKosName: this.currentKosName,
       get exteriorFenceMat() { return self.exteriorFenceMat; },
-      set exteriorFenceMat(v) { self.exteriorFenceMat = v; },
+      set exteriorFenceMat(v) { self.exteriorFenceMat = v; self.addRainWetExt(v); },
       get rightFenceMesh() { return self.rightFenceMesh; },
       set rightFenceMesh(v) { self.rightFenceMesh = v; },
       get gateSignMesh() { return self.gateSignMesh; },
@@ -2613,9 +2630,11 @@ export class KosWorld {
     if (sheetTheme !== this.bedSheetTheme) {
       this.bedSheetTheme = sheetTheme;
       this.refreshBedSheets(sheetTheme);
+      if (this.roofAccentTiles) setRoofAccentTheme(this.roofAccentTiles, sheetTheme);
     }
     // 3-stage progression: Stage 1 (abandoned) -> Stage 2 (painted/cleaned up) -> Stage 3 (fasad_mewah)
     const isCleanedUp = hasLuxFacade || Boolean(extPaint) || Boolean(activeTheme);
+    const roofTrimTheme = activeTheme ?? (isCleanedUp ? CLASSIC_KOS_THEME : null);
     this.fasadMewahGroup.visible = hasLuxFacade;
     this.starterKumuhGroup.visible = !isCleanedUp;
     const pulledWeeds = state.pulledWeedIds;
@@ -2627,9 +2646,7 @@ export class KosWorld {
     if (this.starterWallMat) {
       const targetWallMap = !isCleanedUp
         ? this.starterAbandonedWallTex
-        : activeTheme
-          ? (this.starterNeutralWallTex ??= makeNeutralWallTexture())
-          : this.starterCleanWallTex;
+        : getKosWallTexture(activeTheme?.id ?? 'klasik');
       if (targetWallMap && this.starterWallMat.map !== targetWallMap) {
         this.starterWallMat.map = targetWallMap;
         this.starterWallMat.needsUpdate = true;
@@ -2641,9 +2658,7 @@ export class KosWorld {
       this.starterWallMat.metalness = activeTheme?.id === 'sultan' ? 0.08 : 0.0;
     }
     if (this.exteriorFenceMat) {
-      const targetFenceMap = activeTheme
-        ? (this.starterNeutralWallTex ??= makeNeutralWallTexture())
-        : this.starterCleanWallTex;
+      const targetFenceMap = getKosWallTexture(activeTheme?.id ?? 'klasik');
       if (targetFenceMap && this.exteriorFenceMat.map !== targetFenceMap) {
         this.exteriorFenceMat.map = targetFenceMap;
         this.exteriorFenceMat.needsUpdate = true;
@@ -2663,17 +2678,43 @@ export class KosWorld {
       this.starterVerandaMat.metalness = activeTheme?.id === 'sultan' ? 0.18 : 0.0;
     }
     if (this.starterRoofMat) {
-      this.starterRoofMat.color.setHex(activeTheme ? activeTheme.roofHex : isCleanedUp ? 0xffffff : 0x7d604e);
+      const targetRoofMap = getKosRoofTexture(activeTheme?.id ?? 'klasik');
+      if (this.starterRoofMat.map !== targetRoofMap) {
+        this.starterRoofMat.map = targetRoofMap;
+        this.starterRoofMat.needsUpdate = true;
+      }
+      const roofTint =
+        activeTheme?.id === 'japandi'
+          ? 0xa66b3f
+          : activeTheme?.id === 'industrial'
+            ? 0x53565a
+            : activeTheme?.roofHex;
+      this.starterRoofMat.color.setHex(roofTint ?? (isCleanedUp ? 0xffffff : 0x7d604e));
       this.starterRoofMat.roughness =
         activeTheme?.id === 'sultan' ? 0.34 : activeTheme?.id === 'japandi' ? 0.52 : activeTheme?.id === 'industrial' ? 0.65 : 0.82;
       this.starterRoofMat.metalness = activeTheme?.id === 'sultan' ? 0.28 : activeTheme?.id === 'minimalis' ? 0.12 : 0.04;
     }
     if (this.starterRibMat) {
       this.starterRibMat.color.setHex(
-        activeTheme ? (activeTheme.ribHex ?? activeTheme.trimHex) : isCleanedUp ? 0xd45a2c : 0x654533
+        roofTrimTheme ? (roofTrimTheme.ribHex ?? roofTrimTheme.trimHex) : isCleanedUp ? 0xd45a2c : 0x654533
       );
       this.starterRibMat.roughness = activeTheme?.id === 'sultan' ? 0.25 : activeTheme?.id === 'japandi' ? 0.5 : 0.78;
       this.starterRibMat.metalness = activeTheme?.id === 'sultan' ? 0.62 : activeTheme?.id === 'industrial' ? 0.22 : 0.05;
+    }
+    if (this.starterRidgeMat) {
+      this.starterRidgeMat.color.setHex(roofTrimTheme?.ridgeHex ?? (isCleanedUp ? 0x9e3514 : 0x654533));
+      this.starterRidgeMat.roughness = activeTheme?.id === 'sultan' ? 0.25 : activeTheme?.id === 'japandi' ? 0.5 : 0.72;
+      this.starterRidgeMat.metalness = activeTheme?.id === 'sultan' ? 0.58 : activeTheme?.id === 'industrial' ? 0.18 : 0.05;
+    }
+    if (this.starterGutterMat) {
+      this.starterGutterMat.color.setHex(roofTrimTheme?.gutterHex ?? 0x64748b);
+      this.starterGutterMat.roughness = activeTheme?.id === 'sultan' ? 0.24 : 0.42;
+      this.starterGutterMat.metalness = activeTheme?.id === 'sultan' ? 0.72 : activeTheme?.id === 'japandi' ? 0.25 : 0.45;
+    }
+    if (this.starterFasciaMat) {
+      this.starterFasciaMat.color.setHex(roofTrimTheme?.fasciaHex ?? 0x451a03);
+      this.starterFasciaMat.roughness = activeTheme?.id === 'sultan' ? 0.32 : activeTheme?.id === 'japandi' ? 0.52 : 0.78;
+      this.starterFasciaMat.metalness = activeTheme?.id === 'sultan' ? 0.55 : activeTheme?.id === 'industrial' ? 0.16 : 0.04;
     }
     this.sultanFx.setState(
       activeTheme?.id === 'sultan',
@@ -3439,6 +3480,7 @@ export class KosWorld {
           oj.group.rotation.y = faceYaw;
           oj.setWalking(false);
           oj.setSitting(true);
+          oj.setRiding?.(true);
           oj.setCarrying(false);
 
           // Realistic kraft cardboard parcel / food box (hidden until driver opens the rear bag after parking!)
@@ -3474,6 +3516,7 @@ export class KosWorld {
       if (this.ojolBadge) this.ojolBadge.visible = false;
       this.ojolRig.setCarrying(false);
       this.ojolRig.setSitting(false);
+      this.ojolRig.setRiding?.(false);
       this.ojolRig.playGesture?.('nod', 0.8);
       if (this.departingOjol) {
         removeAndDispose(this.scene, this.departingOjol.rig.group);
@@ -4538,6 +4581,7 @@ export class KosWorld {
     const { inRoom, playerFloor, showRoofA, showRoofB } = this.updateRoomCutaway(dt, playerPos, cameraPos, isIsometric, state);
     this.updateKoiPond(elapsed, playerPos);
     this.updateFountain(elapsed, playerPos);
+    this.updateGardenLife(elapsed, playerPos);
     this.sultanFx.update(elapsed, this.starterRibMat, this.starterWallMat);
 
     this.updateWallCutaway(cameraPos, playerPos, isIsometric, inRoom, playerFloor);
@@ -4559,6 +4603,7 @@ export class KosWorld {
     const raining = this.updateWeather(dt, elapsed, state, playerPos);
     this.updateStreetWalkers(dt, state, playerPos);
     this.updateWifiAlert(elapsed, state);
+    this.updateRouterInstallFx(dt);
     this.clouds.drift(dt);
     if (this.animFrameParity === 0) {
       this.updateCloudMatrices();
@@ -4912,6 +4957,31 @@ export class KosWorld {
 
   }
 
+  /** Daftarkan material atap/teras/pagar supaya ikut basah saat hujan (satu material sekali). */
+  private addRainWetExt(mat: THREE.Material | null | undefined) {
+    if (!mat) return;
+    const sm = mat as THREE.MeshStandardMaterial;
+    if (!(sm.color instanceof THREE.Color)) return;
+    if (this.rainWetExtMats.includes(sm)) return;
+    this.rainWetExtMats.push(sm);
+  }
+
+  /** Kumpulkan material atap dari grup atap (mis. atap Blok B) sekali waktu dunia dibangun. */
+  private collectRainWetGroup(group: THREE.Object3D) {
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!(m instanceof THREE.Material)) continue;
+        const sm = m as THREE.MeshStandardMaterial;
+        if (!(sm.color instanceof THREE.Color)) continue;
+        // Lampu/LED yang menyala tetap terang — jangan digelapkan basah hujan
+        if (sm.emissive && sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05) continue;
+        this.addRainWetExt(m);
+      }
+    });
+  }
+
   private _weatherSkyHost: WeatherSkyHost | null = null;
   private _tenantRoamHost: TenantRoamHost | null = null;
   private _streetWalkerCtx: StreetWalkerUpdateContext | null = null;
@@ -4928,6 +4998,7 @@ export class KosWorld {
       get roadTileMat() { return self.roadTileMat; },
       get yardFloorMat() { return self.yardFloorMat; },
       get yardBMat() { return self.yardBMat; },
+      get rainWetExtMats() { return self.rainWetExtMats; },
       get snowGroup() { return self.snowGroup; },
       get snowCoverGroup() { return self.snowCoverGroup; },
       get snowGeo() { return self.snowGeo; },
@@ -5020,6 +5091,59 @@ export class KosWorld {
       this.wifiAlertSprite.position.y = 0.65 + pulse * 0.12;
     }
 
+  }
+
+  private routerInstallGroup: THREE.Group | null = null;
+  private routerInstallT = 0;
+
+  /** Efek pasang Router WiFi: gelombang sinyal mengembang dari router (tanpa perancah bangun gedung). */
+  public playRouterInstallFx(): { targetX: number; targetY: number; targetZ: number; radius: number; height: number } {
+    this.cancelRouterInstallFx();
+    const g = new THREE.Group();
+    g.position.set(-2.0, 2.05, -3.32);
+    const ringGeo = new THREE.RingGeometry(0.09, 0.125, 24);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < 3; i++) {
+      const r = new THREE.Mesh(ringGeo, i === 0 ? mat : mat.clone());
+      r.position.z = 0.05;
+      g.add(r);
+    }
+    this.scene.add(g);
+    this.routerInstallGroup = g;
+    this.routerInstallT = 1.6;
+    return { targetX: -2.0, targetY: 2.05, targetZ: -3.32, radius: 4.2, height: 2.3 };
+  }
+
+  public cancelRouterInstallFx() {
+    const g = this.routerInstallGroup;
+    if (!g) return;
+    removeAndDispose(this.scene, g);
+    this.routerInstallGroup = null;
+    this.routerInstallT = 0;
+  }
+
+  private updateRouterInstallFx(dt: number) {
+    const g = this.routerInstallGroup;
+    if (!g) return;
+    this.routerInstallT -= dt;
+    if (this.routerInstallT <= 0) {
+      this.cancelRouterInstallFx();
+      return;
+    }
+    const t = 1 - this.routerInstallT / 1.6;
+    for (let i = 0; i < g.children.length; i++) {
+      const r = g.children[i] as THREE.Mesh;
+      const p = (t * 1.6 + i / 3) % 1;
+      const sc = 0.7 + p * 3.2;
+      r.scale.set(sc, sc, 1);
+      (r.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
+    }
   }
 
   public consumeShadowDirty(): boolean {
@@ -5327,6 +5451,23 @@ export class KosWorld {
       this._fountainHost = host;
     }
     stepFountainAnimation(host, elapsed, playerPos);
+  }
+
+  private _gardenLifeHost: GardenLifeHost | null = null;
+
+  private updateGardenLife(elapsed: number, playerPos: THREE.Vector3) {
+    let host = this._gardenLifeHost;
+    if (!host) {
+      host = {
+        tamanMewahGroup: this.tamanMewahGroup,
+        kolamMewahGroup: this.kolamMewahGroup,
+        tamanFerns: this.tamanFerns,
+        kolamFerns: this.kolamFerns,
+        tamanButterflies: this.tamanButterflies,
+      };
+      this._gardenLifeHost = host;
+    }
+    stepGardenLifeAnimation(host, elapsed, playerPos);
   }
   private updateOcclusion(
     cameraPos: THREE.Vector3,

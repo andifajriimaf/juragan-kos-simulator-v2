@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { AABB } from './KosWorld';
 import { tagInteractable } from './kosUtils';
 import { makeWoodTexture } from './stylized';
+import { getPropTexture } from './propTextures';
+import { getEdgeFoamTexture, getSkyReflectionTexture, getWaterRippleTexture } from './waterTextures';
+import type { ButterflyRef, FernSwayRef } from './gardenLifeSystem';
+import type { KoiFishRef } from './sideBusinessAnimSystem';
 
 export interface GardenPondsHost {
   readonly scene: THREE.Scene;
@@ -13,8 +17,11 @@ export interface GardenPondsHost {
   readonly fountainDrops: THREE.Mesh[];
   readonly fountainRipples: THREE.Mesh[];
   readonly kolamMewahDrops: { mesh: THREE.Mesh; angle: number; phase: number; tier: number }[];
-  readonly kolamMewahKoi: { mesh: THREE.Group; radius: number; speed: number; phase: number }[];
+  readonly kolamMewahKoi: KoiFishRef[];
   readonly kolamMewahRipples: THREE.Mesh[];
+  readonly tamanFerns: FernSwayRef[];
+  readonly kolamFerns: FernSwayRef[];
+  readonly tamanButterflies: ButterflyRef[];
   mat(color: number, roughness?: number, map?: THREE.Texture): THREE.MeshStandardMaterial;
   addBox(
     w: number,
@@ -224,7 +231,8 @@ function addEdgeStoneAndFern(
   rockMat: THREE.Material,
   mossMat: THREE.Material,
   fernMat: THREE.Material,
-  seed: number
+  seed: number,
+  ferns: FernSwayRef[]
 ): void {
   const rand = seededRand(seed);
   const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18 * scale, 1), rockMat);
@@ -249,6 +257,14 @@ function addEdgeStoneAndFern(
     leaf.rotation.y = -a + Math.PI / 2;
     leaf.rotation.x = 0.72;
     parent.add(leaf);
+    // Didaftarkan supaya daun pakis bergoyang pelan tertiup angin saat taman terlihat
+    ferns.push({
+      mesh: leaf,
+      baseRotX: leaf.rotation.x,
+      baseRotZ: leaf.rotation.z,
+      phase: rand() * Math.PI * 2,
+      amp: 0.09,
+    });
   }
 }
 
@@ -315,6 +331,7 @@ export function buildGardenPondsGroup(
   buildCentralKoiPond(host, basinFloorMat, marbleTex, basaltTex);
   const fBrassMat = buildLatheFountain(host, fx0, fz0, travertineTex);
   buildGardenLanternsAndPlanters(host, fBrassMat);
+  buildGardenButterflies(host);
 }
 
 function buildSmallGardenPond(
@@ -327,9 +344,9 @@ function buildSmallGardenPond(
   host.tamanMewahGroup.visible = false;
   const fx0 = -4.3;
   const fz0 = 1.35;
-  const andesiteMat = host.mat(andesiteTex ? 0xffffff : 0x525b66, 0.78, andesiteTex);
+  const andesiteMat = host.mat(andesiteTex ? 0xffffff : 0x525b66, 0.92, andesiteTex);
   const copingMat = host.mat(travertineTex ? 0xffffff : 0xdfd5c3, 0.48, travertineTex);
-  const rockMat = host.mat(0x64748b, 0.84);
+  const rockMat = host.mat(0x64748b, 0.94);
   const mossRockMat = host.mat(0x4d7c52, 0.88);
   const fernMat = host.mat(0x15803d, 0.74);
 
@@ -370,10 +387,37 @@ function buildSmallGardenPond(
       transparent: true,
       opacity: 0.68,
       envMapIntensity: 2.0,
+      map: getWaterRippleTexture(),
     })
   );
   pondWater.position.set(fx0, 0.275, fz0);
   host.tamanMewahGroup.add(pondWater);
+
+  // Pantulan langit palsu berawan (bergeser pelan) + buih kecil di tepi kolam
+  const pondSkyRefl = new THREE.Mesh(
+    new THREE.CircleGeometry(1.4, 28),
+    new THREE.MeshBasicMaterial({
+      map: getSkyReflectionTexture(),
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    })
+  );
+  pondSkyRefl.rotation.x = -Math.PI / 2;
+  pondSkyRefl.position.set(fx0, 0.297, fz0);
+  host.tamanMewahGroup.add(pondSkyRefl);
+  const pondEdgeFoam = new THREE.Mesh(
+    new THREE.RingGeometry(1.32, 1.46, 32),
+    new THREE.MeshBasicMaterial({
+      map: getEdgeFoamTexture(),
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    })
+  );
+  pondEdgeFoam.rotation.x = -Math.PI / 2;
+  pondEdgeFoam.position.set(fx0, 0.298, fz0);
+  host.tamanMewahGroup.add(pondEdgeFoam);
 
   // Soft white aerated foam ring + 4 expanding animated ripple rings
   const splashFoam = new THREE.Mesh(
@@ -403,7 +447,7 @@ function buildSmallGardenPond(
     [1.38, 1.08, 0.95],
   ];
   edgeClusters.forEach(([ox, oz, sc], idx) => {
-    addEdgeStoneAndFern(host.tamanMewahGroup, fx0 + ox, fz0 + oz, sc, rockMat, mossRockMat, fernMat, 500 + idx * 17);
+    addEdgeStoneAndFern(host.tamanMewahGroup, fx0 + ox, fz0 + oz, sc, rockMat, mossRockMat, fernMat, 500 + idx * 17, host.tamanFerns);
   });
 
   // Solid anti-penetration collider for the koi pond & water fountain
@@ -505,10 +549,37 @@ function buildCentralPondBasin(
       transparent: true,
       opacity: 0.66,
       envMapIntensity: 2.1,
+      map: getWaterRippleTexture(),
     })
   );
   kWater.position.set(cxK, 0.285, czK);
   host.kolamMewahGroup.add(kWater);
+
+  // Pantulan langit palsu berawan (bergeser pelan) + buih kecil di bibir kolam koi
+  const kSkyRefl = new THREE.Mesh(
+    new THREE.CircleGeometry(1.45, 28),
+    new THREE.MeshBasicMaterial({
+      map: getSkyReflectionTexture(),
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    })
+  );
+  kSkyRefl.rotation.x = -Math.PI / 2;
+  kSkyRefl.position.set(cxK, 0.312, czK);
+  host.kolamMewahGroup.add(kSkyRefl);
+  const kEdgeFoam = new THREE.Mesh(
+    new THREE.RingGeometry(1.37, 1.51, 32),
+    new THREE.MeshBasicMaterial({
+      map: getEdgeFoamTexture(),
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    })
+  );
+  kEdgeFoam.rotation.x = -Math.PI / 2;
+  kEdgeFoam.position.set(cxK, 0.313, czK);
+  host.kolamMewahGroup.add(kEdgeFoam);
 
   return { cxK, czK, luxMarbleMat, luxGoldMat, luxDarkStoneMat };
 }
@@ -681,6 +752,8 @@ function buildCentralKoiLife(
     [0xf8fafc, 0xef4444],
     [0xfb923c, 0x1e293b],
   ];
+  const splashRingGeometry = new THREE.RingGeometry(0.28, 0.34, 20);
+  const splashDropGeometry = new THREE.SphereGeometry(0.028, 6, 5);
   koiPairs.forEach(([primary, spot], ki) => {
     const kg = buildKoiFishMesh(host, primary, spot, 1.05);
     const radius = 0.74 + (ki % 3) * 0.23;
@@ -688,11 +761,43 @@ function buildCentralKoiLife(
     kg.position.set(cxK + Math.cos(phase) * radius, 0.255, czK + Math.sin(phase) * radius);
     kg.rotation.y = -phase;
     host.kolamMewahGroup.add(kg);
+
+    const splashMaterial = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const splashGroup = new THREE.Group();
+    splashGroup.visible = false;
+    const splashRing = new THREE.Mesh(splashRingGeometry, splashMaterial);
+    splashRing.rotation.x = -Math.PI / 2;
+    splashRing.position.y = 0.316;
+    splashGroup.add(splashRing);
+    const splashDrops: THREE.Mesh[] = [];
+    for (let di = 0; di < 3; di++) {
+      const drop = new THREE.Mesh(splashDropGeometry, splashMaterial);
+      drop.visible = false;
+      splashGroup.add(drop);
+      splashDrops.push(drop);
+    }
+    host.kolamMewahGroup.add(splashGroup);
+
+    const jumpInterval = 24 + Math.random() * 18;
     host.kolamMewahKoi.push({
       mesh: kg,
       radius,
       speed: (ki % 2 === 0 ? 1 : -1) * (0.45 + ki * 0.08),
       phase,
+      jump: {
+        interval: jumpInterval,
+        phase: Math.random() * jumpInterval,
+        duration: 1.35,
+        height: 0.78,
+        splashGroup,
+        splashRing,
+        splashDrops,
+      },
     });
   });
 
@@ -776,15 +881,21 @@ function buildCentralKoiLife(
       rockMat,
       mossMat,
       fernMat,
-      800 + bi * 23
+      800 + bi * 23,
+      host.kolamFerns
     );
   }
 }
 
 function buildCentralPondBenches(host: GardenPondsHost, cxK: number, czK: number): void {
   // Two matching teak & wrought-iron park benches flanking left & right sides facing the central pond
-  const pondBenchWood = host.mat(0xffffff, 0.62, makeWoodTexture('#9a5b2c', '#6e3d19'));
-  const pondBenchIron = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.8 });
+  const pondBenchWood = host.mat(0xb56b34, 0.76, getPropTexture('wood'));
+  const pondBenchIron = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.44,
+    metalness: 0.72,
+    map: getPropTexture('brushedSteel'),
+  });
   for (const side of [-1, 1]) {
     const pb = new THREE.Group();
     const pbx = cxK + side * 2.95;
@@ -868,6 +979,7 @@ function buildLatheFountain(
     roughness: 0.06,
     clearcoat: 1.0,
     envMapIntensity: 1.8,
+    map: getWaterRippleTexture(),
   });
 
   const fountainPts: THREE.Vector2[] = [
@@ -992,6 +1104,52 @@ function buildLatheFountain(
   return fBrassMat;
 }
 
+/** Kupu-kupu kecil yang terbang berputar pelan di sekitar bunga taman (dianimasikan di gardenLifeSystem). */
+function buildGardenButterflies(host: GardenPondsHost): void {
+  const specs: [number, number, number, number, number][] = [
+    // centerX, centerZ, warna sayap, warna badan, fase
+    [-5.5, 3.2, 0xfacc15, 0x1e293b, 0.4],
+    [-3.2, 3.2, 0xf472b6, 0xfdf2f8, 2.4],
+    [4.5, 3.2, 0x38bdf8, 0x0f172a, 4.6],
+  ];
+  const bodyGeo = new THREE.CapsuleGeometry(0.008, 0.03, 4, 6);
+  const wingGeo = new THREE.CircleGeometry(0.05, 6);
+  wingGeo.rotateX(-Math.PI / 2);
+  wingGeo.translate(0.05, 0, 0);
+  for (const [cx, cz, colorA, colorB, phase] of specs) {
+    const g = new THREE.Group();
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: colorA,
+      roughness: 0.62,
+      side: THREE.DoubleSide,
+    });
+    const body = new THREE.Mesh(bodyGeo, host.mat(colorB, 0.72));
+    body.rotation.x = Math.PI / 2;
+    g.add(body);
+    const wingL = new THREE.Mesh(wingGeo, wingMat);
+    wingL.position.x = 0.012;
+    wingL.rotation.z = 0.55;
+    g.add(wingL);
+    const wingR = new THREE.Mesh(wingGeo, wingMat);
+    wingR.scale.x = -1;
+    wingR.position.x = -0.012;
+    wingR.rotation.z = -0.55;
+    g.add(wingR);
+    g.position.set(cx, 0.9, cz);
+    host.tamanMewahGroup.add(g);
+    host.tamanButterflies.push({
+      group: g,
+      wingL,
+      wingR,
+      centerX: cx,
+      centerZ: cz,
+      radius: 0.62,
+      speed: 0.85,
+      phase,
+    });
+  }
+}
+
 function buildGardenLanternsAndPlanters(host: GardenPondsHost, fBrassMat: THREE.Material): void {
   // Architectural wrought-iron garden lantern bollards along yard path
   const lampIronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.32, metalness: 0.78 });
@@ -1065,6 +1223,9 @@ function buildGardenLanternsAndPlanters(host: GardenPondsHost, fBrassMat: THREE.
       const topBush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 1), leafLight);
       topBush.position.set(bx + i * 0.03, 0.56, 0.03);
       planter.add(topBush);
+      // Daun semak bunga ikut bergoyang pelan tertiup angin (terdaftar di daftar daun taman)
+      host.tamanFerns.push({ mesh: baseBush, baseRotX: 0, baseRotZ: 0, phase: 0.7 + i * 0.9, amp: 0.03 });
+      host.tamanFerns.push({ mesh: topBush, baseRotX: 0, baseRotZ: 0, phase: 1.1 + i * 0.7, amp: 0.045 });
 
       // 3 petite blossoms per bush instead of 1 giant ball
       for (const [ox, oy, oz] of [
