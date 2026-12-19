@@ -102,6 +102,7 @@ import { setRoofAccentTheme, type RoofAccentTiles } from './roofAccentTiles';
 import { blockBRoofTrimFor } from './blockBRoofTrim';
 import { updateRoofRunoff, type RoofRunoffRefs } from './roofRunoff';
 import type { RoofEdgeLightRefs } from './roofEdgeLights';
+import { buildGardenLamps, type GardenLampRefs } from './gardenLamps';
 import { updateStaffSystem, type StaffSystemHost } from './staffSystem';
 import { updateProspectiveFlowSystem, type ProspectiveFlowHost } from './prospectiveFlowSystem';
 import { buildRoomVipExtrasGroup } from './roomVipExtrasBuilder';
@@ -168,7 +169,7 @@ import {
   makeWarmFloorTexture,
   makeWoodTexture,
 } from './stylized';
-import { detailNormalScale, getDetailNormalTexture, getDetailTexture, pickDetailKind } from './detailTextures';
+import { detailNormalScale, getDetailNormalTexture, getDetailRoughnessTexture, getDetailTexture, pickDetailKind } from './detailTextures';
 import { addContactShadowDecal } from './buildingContactShadows';
 import { getRoomSurfaceTexture } from './roomSurfaceTextures';
 import {
@@ -280,6 +281,7 @@ export class KosWorld {
   private starterFasciaMat: THREE.MeshStandardMaterial | null = null;
   private roofRunoffStreams: RoofRunoffRefs | null = null;
   private roofEdgeLights: RoofEdgeLightRefs | null = null;
+  private gardenLamps: GardenLampRefs | null = null;
   private sultanFx!: SultanThemeFx;
   private ceilingMesh!: THREE.Mesh;
   private tamanMewahGroup = new THREE.Group();
@@ -704,6 +706,8 @@ export class KosWorld {
     this.ensurePlayerHandProps();
 
     this.buildEnvironment();
+    // Lampu taman dibuat sekali sebelum bangunan taman/kolam (kaca lampu taman memakai material bersama).
+    this.gardenLamps = buildGardenLamps(this.scene, this.isMobileGpu);
     this.buildKosBuilding();
     this.collectRainWetGroup(this.blockBRoof);
     this.buildYardAndProps();
@@ -1448,6 +1452,15 @@ export class KosWorld {
     const normalScale = detailNormalScale(detailKind);
     params.normalMap = getDetailNormalTexture(detailKind);
     params.normalScale = new THREE.Vector2(normalScale, normalScale);
+
+    // Tambahkan roughness map sederhana (berbasis pola detail) supaya permukaan tidak
+    // terlihat terlalu glossy seragam. Nilainya di-clamp agar tidak terlalu kasar.
+    const roughnessTex = getDetailRoughnessTexture(detailKind);
+    if (roughnessTex) {
+      params.roughnessMap = roughnessTex;
+      params.roughness = roughness; // tetap pakai nilai dasar sebagai multiplier
+    }
+
     return new THREE.MeshStandardMaterial(params);
   }
 
@@ -2198,6 +2211,7 @@ export class KosWorld {
         tamanMewahGroup: this.tamanMewahGroup,
         tamanLampsGroup: this.tamanLampsGroup,
         kolamMewahGroup: this.kolamMewahGroup,
+        gardenLampBulbMat: this.gardenLamps ? this.gardenLamps.bulbMat : null,
         fountainDrops: this.fountainDrops,
         fountainRipples: this.fountainRipples,
         kolamMewahDrops: this.kolamMewahDrops,
@@ -5068,6 +5082,7 @@ export class KosWorld {
       get departingNightGuest() { return self.departingNightGuest; },
       get rooms() { return self.rooms; },
       get roofEdgeLights() { return self.roofEdgeLights; },
+      get gardenLamps() { return self.gardenLamps; },
       isUnderRoof: (x, y, z, s) => self.isUnderRoof(x, y, z, s),
       updateConstructionAnimation: (dt) => self.updateConstructionAnimation(dt),
       markShadowDirty: () => {
