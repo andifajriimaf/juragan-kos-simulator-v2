@@ -69,7 +69,12 @@ import {
 import { shouldGuardBuyBedFirst } from './game/core/qaResilience';
 import { DEFAULT_CAMERA_PRESET, isCameraDistancePreset } from './controls/cameraPresets';
 import { clearPhoneBadge, pushPhoneBadge, syncPhoneBadgeSeen } from './game/core/phoneBadge';
-import type { DailyTaskId } from './game/core/dailyTaskList';
+import {
+  DAILY_TASKS_ALL_DONE_TOAST,
+  markDailyTasksCelebrated,
+  shouldCelebrateDailyTasks,
+  type DailyTaskId,
+} from './game/core/dailyTaskList';
 import {
   computeRoomRent,
   EXTERIOR_PAINT_CATALOG,
@@ -670,12 +675,14 @@ class JuraganKosGame {
     }
   }
 
-  /** Render satu frame lewat post-processing (desktop) atau langsung (HP / mode ringan). */
+  /** Render satu frame lewat post-processing (desktop & HP non-ringan) atau langsung (mode ringan). */
   private renderScene(): void {
-    if (!this.isMobileDevice && !this.graphicsLite) {
+    if (!this.graphicsLite && !this.postProcessDisabled) {
       if (!this.postProcess) {
         try {
-          this.postProcess = createPostProcess(this.renderer, this.scene(), this.camera);
+          this.postProcess = createPostProcess(this.renderer, this.scene(), this.camera, {
+            mobile: this.isMobileDevice,
+          });
           const size = this.renderer.getSize(new THREE.Vector2());
           this.postProcess.resize(size.x, size.y, this.renderer.getPixelRatio());
         } catch {
@@ -3876,6 +3883,11 @@ class JuraganKosGame {
     if (!lite) {
       this.renderer.shadowMap.needsUpdate = true;
     }
+    // Mode ringan: buang composer post-processing supaya GPU tidak menanggung pass tambahan.
+    if (lite && this.postProcess) {
+      this.postProcess.dispose();
+      this.postProcess = null;
+    }
     this.world.setGraphicsLite(lite);
     if (showToast) {
       this.toast(
@@ -5052,6 +5064,8 @@ class JuraganKosGame {
       this.state.bannerInstalled = false;
       this.toast('Semua kamar sudah penuh! Spanduk "TERIMA KOS" dilepas dulu — pasang lagi nanti kalau ada kamar kosong.');
     }
+    // Rayakan semua tugas harian tuntas sekali per hari (flag ikut tersimpan di dailyChores).
+    this.checkDailyTasksCelebration();
     const newEnding = recordEndingIfNeeded(this.state);
     if (newEnding) {
       const summary = getEndingSummary(this.state);
@@ -5080,6 +5094,15 @@ class JuraganKosGame {
     this.save();
     this.checkStoryMilestones();
     this.checkExpansionReminders();
+  }
+
+  /** Perayaan kecil sekali per hari saat keempat tugas harian tuntas. */
+  private checkDailyTasksCelebration() {
+    if (!this.started || !shouldCelebrateDailyTasks(this.state)) return;
+    markDailyTasksCelebrated(this.state);
+    sfx.playCheer();
+    this.world.spawnYardCelebrationSparkles();
+    this.toast(DAILY_TASKS_ALL_DONE_TOAST);
   }
 
   private checkExpansionReminders() {
@@ -6171,9 +6194,22 @@ class JuraganKosGame {
       } else {
         // Aktor bergerak → segarkan shadow map berkala supaya bayangan tidak tertinggal.
         const moved = this.world.hasMovingActors(this.controls.playerPos);
+        // Pemain lari / bergerak cepat: refresh tiap frame (desktop) supaya bayangan
+        // pemain tidak pernah tertinggal; HP dipercepat ke ~20 fps.
+        const playerStep = Math.hypot(
+          this.controls.playerPos.x - prevPx,
+          this.controls.playerPos.z - prevPz
+        );
+        const rushing = this.started && (isSprintingNow || playerStep > 0.085);
         this.shadowActorRefreshTimer -= dt;
         if (moved && !photoModeNow && this.shadowActorRefreshTimer <= 0) {
-          this.shadowActorRefreshTimer = this.isMobileDevice ? 0.2 : 0.08;
+          this.shadowActorRefreshTimer = rushing
+            ? this.isMobileDevice
+              ? 0.05
+              : 0
+            : this.isMobileDevice
+              ? 0.2
+              : 0.08;
           this.renderer.shadowMap.needsUpdate = true;
         }
       }
