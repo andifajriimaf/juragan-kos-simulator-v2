@@ -367,6 +367,10 @@ class JuraganKosGame {
   private elFloatLayer = document.getElementById('float-feedback-layer');
   private elPhotoModeBar = document.getElementById('photo-mode-bar');
   private elPhotoModeHint = document.getElementById('photo-mode-hint');
+  private elCameraPanel = document.getElementById('camera-panel');
+  private elCamMenuBtn = document.getElementById('btn-cam-menu');
+  /** Panel lipat kamera (Kamera/Foto/Preset) terbuka dari tombol di dock. */
+  private cameraPanelOpen = false;
   /** Mode Foto aktif: waktu & simulasi dibekukan, HUD disembunyikan, kamera bebas. */
   private photoModeActive = false;
   private cameraPresetBtns: HTMLButtonElement[] = [];
@@ -2016,11 +2020,27 @@ class JuraganKosGame {
     this.bindWorldClick();
     this.bindTouchButtons();
     this.bindKeyboardShortcuts();
+    // Klik/tap di luar panel kamera menutup panelnya lagi.
+    window.addEventListener('pointerdown', (e) => {
+      if (!this.cameraPanelOpen) return;
+      const target = e.target instanceof Node ? e.target : null;
+      if (target && (this.elCameraPanel?.contains(target) || this.elCamMenuBtn?.contains(target))) return;
+      this.setCameraPanelOpen(false);
+    }, { signal: this.uiAbort.signal });
   }
 
-  /** Tiga tombol preset jarak kamera di dock HUD (dekat / sedang / lebar). */
+  /** Buka/tutup panel lipat kamera (Kamera, Foto, preset jarak) di samping dock. */
+  private setCameraPanelOpen(open: boolean): void {
+    if (this.cameraPanelOpen === open) return;
+    this.cameraPanelOpen = open;
+    this.elCameraPanel?.classList.toggle('hidden', !open);
+    this.elCamMenuBtn?.classList.toggle('active', open);
+    this.elCamMenuBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  /** Tiga tombol preset jarak kamera di panel kamera HUD (dekat / sedang / lebar). */
   private bindCameraPresetButtons(): void {
-    const btns = document.querySelectorAll<HTMLButtonElement>('#hud-dock [data-cam-preset]');
+    const btns = document.querySelectorAll<HTMLButtonElement>('#camera-panel [data-cam-preset]');
     for (const btn of Array.from(btns)) {
       this.cameraPresetBtns.push(btn);
       btn.addEventListener('click', () => {
@@ -2372,6 +2392,11 @@ class JuraganKosGame {
       this.openPhone();
     });
 
+    document.getElementById('btn-cam-menu')?.addEventListener('click', () => {
+      sfx.playClick();
+      this.setCameraPanelOpen(!this.cameraPanelOpen);
+    });
+
     document.getElementById('btn-cam')!.addEventListener('click', () => {
       sfx.playClick();
       const mode = this.controls.toggleCameraMode();
@@ -2696,6 +2721,7 @@ class JuraganKosGame {
 
   private openPhone(tab: 'home' | 'wa' | 'calendar' | 'billing' | 'bank' | 'shop' | 'renovasi' | 'staf' = 'home') {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     // HP dibuka: notifikasi dianggap sudah dilihat, badge merah hilang.
     const badgeCleared = clearPhoneBadge(this.state);
     if (badgeCleared) {
@@ -3061,6 +3087,7 @@ class JuraganKosGame {
   private enterPhotoMode() {
     if (this.photoModeActive || !this.started || this.modalOpen || this.phone.visible || this.dialogue.visible) return;
     this.photoModeActive = true;
+    this.setCameraPanelOpen(false);
     this.controls.releasePointerLock();
     this.controls.enterPhotoMode();
     this.world.setPlayerWalking(false);
@@ -3095,6 +3122,7 @@ class JuraganKosGame {
 
   openModal(title: string, html: string) {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     this.dialogue.close(true);
     if (this.phone.visible) this.phone.close();
     if (!this.modalOpen && document.activeElement instanceof HTMLElement) {
@@ -5493,6 +5521,7 @@ class JuraganKosGame {
 
   private openPauseMenu() {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     this.modalOpen = true;
     this.controls.setEnabled(false);
     const info = pauseMenuText({
@@ -5527,6 +5556,7 @@ class JuraganKosGame {
 
   private returnToMainMenu() {
     if (this.photoModeActive) this.exitPhotoMode(false);
+    this.setCameraPanelOpen(false);
     this.started = false;
     this.titleScreenFrozen = false;
     this.titleBootFramesLeft = 1;
@@ -5956,9 +5986,9 @@ class JuraganKosGame {
 
   private tickGameClock(dt: number): { prevHour: number; curHour: number } {
       this.laundryPanelOpen = false;
-      // Progress in-game clock (~1 hour per 14 real seconds, scaled by timeSpeed 1x/2x/3x)
+      // Progress in-game clock (~1 hour per 28 real seconds at 1× — sengaja pelan biar santai)
       const prevHour = Math.floor(this.state.timeOfDay);
-      this.state.timeOfDay += (dt / 14) * this.timeSpeed;
+      this.state.timeOfDay += (dt / 28) * this.timeSpeed;
       if (this.state.timeOfDay >= 23.5) {
         this.state.timeOfDay = 23.5;
       }
