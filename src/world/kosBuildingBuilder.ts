@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { NightLampHalos } from './nightLampHalos';
 import { makeBadgeSprite, tagInteractable } from './kosUtils';
+import { addRoofAccentTiles, type RoofAccentTiles } from './roofAccentTiles';
+import { buildRoofRunoffStreams, type RoofRunoffRefs } from './roofRunoff';
 import {
-  makeRoofTexture,
-  makeWallTexture,
+  getKosRoofTexture,
+  getKosWallTexture,
   makeWarmFloorTexture,
   makeWoodTexture,
 } from './stylized';
@@ -24,12 +26,17 @@ export interface KosBuildingHost {
   starterWallMat: THREE.Material | null;
   starterVerandaMat: THREE.Material | null;
   starterRoofMat: THREE.Material | null;
-  starterRibMat: THREE.Material | null;
+  starterRibMat: THREE.MeshStandardMaterial | null;
+  starterRidgeMat: THREE.MeshStandardMaterial | null;
+  roofAccentTiles: RoofAccentTiles | null;
+  starterGutterMat: THREE.MeshStandardMaterial | null;
+  starterFasciaMat: THREE.MeshStandardMaterial | null;
+  roofRunoffStreams: RoofRunoffRefs | null;
   ceilingMesh: THREE.Mesh;
   roofGroup: THREE.Group;
   wifiLedMat: THREE.MeshStandardMaterial;
   wifiAlertSprite: THREE.Sprite;
-  mat(color: number, roughness?: number, map?: THREE.Texture): THREE.Material;
+  mat(color: number, roughness?: number, map?: THREE.Texture): THREE.MeshStandardMaterial;
   addBox(
     w: number,
     h: number,
@@ -64,7 +71,7 @@ export function buildKosBuildingMesh(host: KosBuildingHost): void {
   host.acModelGroups = [];
   host.basinModelGroups = [];
   host.chairModelGroups = [];
-  const wallCream = host.mat(0xffffff, 0.84, makeWallTexture());
+  const wallCream = host.mat(0xffffff, 0.84, getKosWallTexture('klasik'));
   host.starterWallMat = wallCream;
   const woodMat = host.mat(0xffffff, 0.74, makeWoodTexture('#8f5428', '#6b3b18'));
   const darkWoodMat = host.mat(0xffffff, 0.76, makeWoodTexture('#5e3418', '#42220d'));
@@ -79,7 +86,7 @@ export function buildKosBuildingMesh(host: KosBuildingHost): void {
     makeWarmFloorTexture('#f3d4b8', '#ecc8a7', '#d4ad8c', 9, 2)
   );
   host.starterVerandaMat = verandaTileMat;
-  const roofTileMat = host.mat(0xffffff, 0.72, makeRoofTexture());
+  const roofTileMat = host.mat(0xffffff, 0.72, getKosRoofTexture('klasik'));
   host.starterRoofMat = roofTileMat;
 
   buildKosBaseStructure(host, wallCream, innerFloorMat, verandaTileMat);
@@ -149,11 +156,9 @@ function buildKosRoof(host: KosBuildingHost, wallCream: THREE.Material, woodMat:
     host.roofGroup.add(rib);
   }
 
-  // Top ridge cap
-  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 14.0, 14), host.mat(0x9e3514));
-  ridge.rotation.z = Math.PI / 2;
-  ridge.position.set(0, 4.72, -4.45);
-  host.roofGroup.add(ridge);
+  // Theme-tinted segmented ridge caps share one instance geometry and material.
+  const ridgeMat = host.mat(0x9e3514);
+  host.starterRidgeMat = ridgeMat;
 
   // Solid triangular gable end walls (dinding gunungan segitiga) on left & right
   const gableShape = new THREE.Shape();
@@ -181,9 +186,14 @@ function buildKosRoof(host: KosBuildingHost, wallCream: THREE.Material, woodMat:
 
   // Realistic Indonesian roof eaves: dark wood fascia board (lisplang) + metal rainwater gutter (talang) + corner downspouts!
   const lisplangMat = host.mat(0x451a03, 0.78);
+  host.starterFasciaMat = lisplangMat;
+  host.roofAccentTiles = addRoofAccentTiles(host.roofGroup, ridgeMat, lisplangMat);
   const gutterMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.42, metalness: 0.45 });
+  host.starterGutterMat = gutterMat;
   host.addBox(13.9, 0.2, 0.08, 0, 3.16, -0.34, lisplangMat, host.roofGroup);
   host.addBox(13.9, 0.05, 0.14, 0, 3.07, -0.34, lisplangMat, host.roofGroup);
+  host.addBox(13.9, 0.2, 0.08, 0, 3.22, -11.03, lisplangMat, host.roofGroup);
+  host.addBox(13.9, 0.05, 0.14, 0, 3.13, -11.03, lisplangMat, host.roofGroup);
   const gutterPipe = new THREE.Mesh(
     new THREE.CylinderGeometry(0.065, 0.065, 13.95, 10, 1, false, 0, Math.PI),
     gutterMat
@@ -204,6 +214,8 @@ function buildKosRoof(host: KosBuildingHost, wallCream: THREE.Material, woodMat:
     elbow.position.set(dx, 3.06, -0.72);
     host.roofGroup.add(elbow);
   }
+  // Cucuran air hujan dari tepi atap ke talang tegak (hanya tampil saat hujan).
+  host.roofRunoffStreams = buildRoofRunoffStreams(host.roofGroup);
 
   host.scene.add(host.roofGroup);
   host.buildStarterKumuhDetails();
@@ -227,12 +239,6 @@ function buildKosVeranda(host: KosBuildingHost, wallCream: THREE.Material, woodM
     host.colliders.push({ minX: px - 0.22, maxX: px + 0.22, minZ: -1.45, maxZ: -1.05 });
   }
   host.scene.add(host.floor1BasePillars);
-
-  // Plafon teras & balok kaso kayu di bawah atap teras Blok A Lt.1
-  host.addBox(12.6, 0.08, 2.5, 0, 3.16, -2.35, host.mat(0xede0cc, 0.88), host.scene, false, true);
-  for (let kx = -5.4; kx <= 5.4; kx += 1.2) {
-    host.addBox(0.07, 0.09, 2.35, kx, 3.11, -2.35, darkWoodMat, host.scene, false, false);
-  }
 
   // Plafon teras & balok kaso kayu di bawah atap teras Blok A Lt.1
   host.addBox(12.6, 0.08, 2.5, 0, 3.16, -2.35, host.mat(0xede0cc, 0.88), host.scene, false, true);

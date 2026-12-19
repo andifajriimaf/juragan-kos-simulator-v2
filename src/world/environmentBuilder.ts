@@ -11,6 +11,7 @@ import {
   makeWarmFloorTexture,
   makeWoodTexture,
 } from './stylized';
+import { getPropTexture } from './propTextures';
 
 export interface EnvironmentBuilderHost {
   readonly scene: THREE.Scene;
@@ -195,29 +196,6 @@ function buildRoadAndSidewalks(host: EnvironmentBuilderHost): void {
     }
   }
 
-  // Cozy terracotta sidewalk planter pots tucked along the outer edge across the street (z = 18.02, clear of walkers)
-  const planterPotMat = host.mat(0xb4532a, 0.82);
-  const planterRimMat = host.mat(0x9a3f1e, 0.8);
-  const planterLeafMat = host.mat(0x2e7d32, 0.85);
-  const potGeo = new THREE.CylinderGeometry(0.24, 0.18, 0.34, 10);
-  const rimGeo = new THREE.CylinderGeometry(0.27, 0.25, 0.06, 10);
-  const bushGeo = new THREE.SphereGeometry(0.28, 10, 8);
-  for (const px of [-17.5, -7.2, 4.8, 16.5]) {
-    const pot = new THREE.Mesh(potGeo, planterPotMat);
-    pot.position.set(px, 0.29, 17.98);
-    pot.castShadow = true;
-    pot.receiveShadow = true;
-    host.scene.add(pot);
-    const rim = new THREE.Mesh(rimGeo, planterRimMat);
-    rim.position.set(px, 0.46, 17.98);
-    host.scene.add(rim);
-    const bush = new THREE.Mesh(bushGeo, planterLeafMat);
-    bush.scale.set(1.15, 0.85, 1.1);
-    bush.position.set(px, 0.62, 17.98);
-    bush.castShadow = true;
-    host.scene.add(bush);
-  }
-
   // Iconic Indonesian Black-and-White painted curbs on BOTH sides of the road (Kanstin Hitam-Putih!)
   const curbBlack = host.mat(0x27272a, 0.8);
   const curbWhite = host.mat(0xf8fafc, 0.8);
@@ -302,8 +280,8 @@ function buildExpansionLots(host: EnvironmentBuilderHost): void {
     ctx.font = 'bold 18px sans-serif';
     ctx.fillText('Segera Hadir', w / 2, 160);
   });
-  const futureLotPostMat = host.mat(0x78350f, 0.82);
-  const futureLotRailMat = host.mat(0xa16207, 0.8);
+  const futureLotPostMat = host.mat(0x8a4a1e, 0.9, getPropTexture('wood'));
+  const futureLotRailMat = host.mat(0xb0722c, 0.88, getPropTexture('wood'));
   const futureLotSignMat = new THREE.MeshStandardMaterial({ map: futureSaleSignTex, roughness: 0.55 });
   const futureLotBackMat = host.mat(0x64748b, 0.78);
   let futureLotIdx = 0;
@@ -467,8 +445,13 @@ function buildPerimeterTreesAndLamp(host: EnvironmentBuilderHost): void {
     host.addFluffyTree(tx, tz, 0.95 + Math.random() * 0.35);
   }
 
-  // Street lamp post
-  const poleMat = host.mat(0x334155, 0.55);
+  // Street lamp post — tiang besi galvanis: logam sikat, metalness baja, kusam kena cuaca
+  const poleMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.4,
+    metalness: 0.72,
+    map: getPropTexture('brushedSteel'),
+  });
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 4.6, 14), poleMat);
   pole.position.set(-7.2, 2.3, 6.22);
   pole.castShadow = true;
