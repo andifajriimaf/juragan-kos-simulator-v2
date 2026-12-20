@@ -142,6 +142,14 @@ export interface DailyReportSnapshot {
   rating: number;
 }
 
+/** Satu penurunan rating yang benar-benar terjadi, untuk alasan di Laporan Mingguan. */
+export interface RatingEvent {
+  day: number;
+  /** Perubahan rating negatif yang benar-benar diterapkan (mis. -0.17). */
+  delta: number;
+  source: 'routine' | 'upgrade' | 'story' | 'cleanliness' | 'satisfaction';
+}
+
 /** Preset jarak kamera gameplay: dekat, sedang, lebar. */
 export type CameraDistancePreset = 'dekat' | 'sedang' | 'lebar';
 
@@ -499,6 +507,8 @@ export interface GameState {
   bankHistory?: BankTransaction[];
   /** Riwayat ringkas harian untuk Laporan Mingguan di HP (dicatat saat ganti hari). */
   dailyReportHistory?: DailyReportSnapshot[];
+  /** Log penurunan rating (terbaru di akhir) untuk menjelaskan penyebab di Laporan Mingguan. */
+  ratingEvents?: RatingEvent[];
   /** Notifikasi HP Juragan yang belum dibuka (penyewa baru, tagihan jatuh tempo, keluhan). */
   phoneBadge?: PhoneBadgeState;
   /** Preset jarak kamera terakhir yang dipilih (dekat/sedang/lebar), ikut di save. */

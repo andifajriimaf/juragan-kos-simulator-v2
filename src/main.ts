@@ -100,7 +100,7 @@ import { TENANT_SIDE_STORIES } from './story/sideStories';
 import { ENDING_CATALOG, getEndingSummary, recordEndingIfNeeded } from './story/endings';
 import { ACHIEVEMENTS } from './story/achievements';
 import { STORY_MILESTONES } from './story/milestones';
-import { applyRatingDelta, BILLING_CYCLE_DAYS, computeMinInstallment, ECONOMY_CONFIG, effectiveLateChance, getRatingTierInfo, hasSuppliesInStock, loanBalanceAfterBorrow, nextRentBillDay, politePayDelayDays } from './data/economyConfig';
+import { applyRatingDelta, BILLING_CYCLE_DAYS, computeMinInstallment, ECONOMY_CONFIG, effectiveLateChance, getRatingTierInfo, hasSuppliesInStock, loanBalanceAfterBorrow, nextRentBillDay, politePayDelayDays, RATING_EVENT_MAX } from './data/economyConfig';
 import { decideRentDay } from './game/economy/rentDay';
 import { sfx } from './audio';
 import { AABB, FLOOR2_Y, isFemaleTenantName, KosWorld, pickDynamicTenantGlb, pickUniqueTenantGlbForRoom } from './world/KosWorld';
@@ -538,6 +538,18 @@ class JuraganKosGame {
     window.addEventListener('touchstart', markInputActive, { passive: true, signal: this.uiAbort.signal });
     window.addEventListener('touchmove', markInputActive, { passive: true, signal: this.uiAbort.signal });
     window.addEventListener('keydown', markInputActive, { passive: true, signal: this.uiAbort.signal });
+    // Gesture pertama juga membuka AudioContext: kepatuhan aturan autoplay browser
+    // (AudioContext hanya boleh resume setelah interaksi pengguna yang nyata).
+    window.addEventListener(
+      'pointerdown',
+      () => sfx.unlockFromGesture(),
+      { passive: true, signal: this.uiAbort.signal }
+    );
+    window.addEventListener(
+      'keydown',
+      () => sfx.unlockFromGesture(),
+      { passive: true, signal: this.uiAbort.signal }
+    );
   }
 
   private initCameraAndWorld(): void {
@@ -2167,9 +2179,17 @@ class JuraganKosGame {
     const prev = this.state.rating;
     this.state.rating = applyRatingDelta(this.state.rating, delta, source);
     const applied = +(this.state.rating - prev).toFixed(2);
+    if (applied < 0) this.logRatingLoss(applied, source);
     if (applied >= 0.05 && this.started) {
       this.spawnFloatingFeedback(`+${applied.toFixed(2).replace(/0$/, '')}★`, 'rating');
     }
+  }
+
+  /** Simpan penurunan rating terakhir supaya Laporan Mingguan bisa menjelaskan penyebabnya. */
+  private logRatingLoss(delta: number, source: 'routine' | 'upgrade' | 'story' | 'cleanliness' | 'satisfaction') {
+    const events = (this.state.ratingEvents ??= []);
+    events.push({ day: this.state.day, delta, source });
+    if (events.length > RATING_EVENT_MAX) events.splice(0, events.length - RATING_EVENT_MAX);
   }
 
   private spawnFloatingFeedback(text: string, kind: 'cash' | 'rating' | 'energy' = 'cash') {
@@ -2474,6 +2494,7 @@ class JuraganKosGame {
 
   private bindTitleScreenButtons(): void {
     document.getElementById('btn-play')!.addEventListener('click', () => {
+      sfx.unlockFromGesture();
       sfx.playClick();
       if (this.hasExistingSave) {
         this.enterGame();

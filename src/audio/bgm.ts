@@ -12,6 +12,9 @@ interface PhaseProgression {
   readonly chords: readonly (readonly number[])[];
   readonly phraseA: readonly number[];
   readonly phraseB: readonly number[];
+  /** Bank frasa alternatif: putaran 4×16 beat memakai varian ini agar BGM tidak cepat terasa berulang. */
+  readonly phraseAAlt: readonly number[];
+  readonly phraseBAlt: readonly number[];
   readonly padFilter: number;
   readonly padVol: number;
   readonly melVol: number;
@@ -36,6 +39,8 @@ const PROGRESSIONS: Readonly<Record<BgmPhase, PhaseProgression>> = {
     ],
     phraseA: [587.33, 659.25, 587.33, 493.88, 440.0, 493.88, 587.33, 392.0],
     phraseB: [783.99, 659.25, 587.33, 493.88, 587.33, 659.25, 587.33, 440.0],
+    phraseAAlt: [587.33, 493.88, 523.25, 587.33, 659.25, 587.33, 493.88, 392.0],
+    phraseBAlt: [659.25, 587.33, 659.25, 783.99, 659.25, 587.33, 493.88, 440.0],
     padFilter: 1180,
     padVol: 0.024,
     melVol: 0.036,
@@ -50,6 +55,8 @@ const PROGRESSIONS: Readonly<Record<BgmPhase, PhaseProgression>> = {
     ],
     phraseA: [523.25, 587.33, 659.25, 523.25, 440.0, 523.25, 587.33, 392.0],
     phraseB: [659.25, 587.33, 523.25, 440.0, 392.0, 440.0, 523.25, 587.33],
+    phraseAAlt: [523.25, 440.0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0],
+    phraseBAlt: [659.25, 659.25, 587.33, 523.25, 587.33, 659.25, 783.99, 659.25],
     padFilter: 1050,
     padVol: 0.022,
     melVol: 0.038,
@@ -64,6 +71,8 @@ const PROGRESSIONS: Readonly<Record<BgmPhase, PhaseProgression>> = {
     ],
     phraseA: [587.33, 523.25, 440.0, 392.0, 440.0, 523.25, 440.0, 392.0],
     phraseB: [659.25, 587.33, 523.25, 440.0, 392.0, 440.0, 523.25, 392.0],
+    phraseAAlt: [523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 523.25, 587.33],
+    phraseBAlt: [659.25, 523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 523.25],
     padFilter: 900,
     padVol: 0.022,
     melVol: 0.036,
@@ -79,6 +88,8 @@ const PROGRESSIONS: Readonly<Record<BgmPhase, PhaseProgression>> = {
     ],
     phraseA: [440.0, 392.0, 329.63, 293.66, 329.63, 392.0, 329.63, 293.66],
     phraseB: [493.88, 440.0, 392.0, 329.63, 293.66, 329.63, 392.0, 293.66],
+    phraseAAlt: [440.0, 392.0, 329.63, 440.0, 493.88, 440.0, 392.0, 293.66],
+    phraseBAlt: [293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66, 246.94],
     padFilter: 720,
     padVol: 0.017,
     melVol: 0.025,
@@ -93,6 +104,8 @@ const PROGRESSIONS: Readonly<Record<BgmPhase, PhaseProgression>> = {
     ],
     phraseA: [523.25, 440.0, 392.0, 329.63, 392.0, 440.0, 392.0, 329.63],
     phraseB: [587.33, 523.25, 440.0, 392.0, 329.63, 392.0, 440.0, 329.63],
+    phraseAAlt: [440.0, 392.0, 329.63, 392.0, 440.0, 523.25, 440.0, 392.0],
+    phraseBAlt: [523.25, 440.0, 392.0, 329.63, 293.66, 329.63, 392.0, 440.0],
     padFilter: 680,
     padVol: 0.018,
     melVol: 0.027,
@@ -183,8 +196,16 @@ export class BgmPlayer {
         const bar = Math.floor(this.bgmStep / 4) % prog.chords.length;
         const beat = this.bgmStep % 4;
         const chord = prog.chords[bar];
-        const usePhraseB = Math.floor(this.bgmStep / 16) % 2 === 1;
-        const mel = usePhraseB ? prog.phraseB : prog.phraseA;
+        const phraseSlot = Math.floor(this.bgmStep / 16) % 4;
+        // Bank A/B utama lalu bank alternatif: 4 ronde frasa berbeda sebelum pola berulang.
+        const mel =
+          phraseSlot === 0
+            ? prog.phraseA
+            : phraseSlot === 1
+            ? prog.phraseB
+            : phraseSlot === 2
+            ? prog.phraseAAlt
+            : prog.phraseBAlt;
         const note = mel[this.bgmStep % mel.length];
 
         if (beat === 0) {

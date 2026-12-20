@@ -53,7 +53,13 @@ class SoundEngine extends SoundEffects {
   }
 
   public startBgm() {
+    this.core.ensure();
     this.bgm.start();
+  }
+
+  /** Buka AudioContext dari gesture pengguna (klik/tekan tombol) — aturan autoplay browser. */
+  public unlockFromGesture() {
+    this.core.ensure();
   }
 
   public setGamePaused(paused: boolean) {

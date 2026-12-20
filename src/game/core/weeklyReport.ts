@@ -3,12 +3,31 @@
 // Riwayat harian ringkas dicatat saat ganti hari agar tugas, keluhan tuntas, &
 // perubahan rating tiap hari bisa direkap. Murni tanpa DOM/Three.js.
 
-import type { BankTransaction, DailyReportSnapshot, GameState } from '../../types.ts';
+import type { BankTransaction, DailyReportSnapshot, GameState, RatingEvent } from '../../types.ts';
+import type { RatingSource } from '../../data/economyConfig.ts';
 import { computeDailyTaskSummary } from './dailyTaskList.ts';
 
 export const REPORT_DAYS = 7;
 /** Simpan cukup 8 minggu riwayat harian supaya save tetap ringan. */
 export const REPORT_HISTORY_MAX = 56;
+
+/** Label penyebab penurunan rating yang mudah dibaca pemain. */
+export const RATING_SOURCE_LABEL: Record<RatingSource, string> = {
+  routine: 'Rutinitas & perawatan kos',
+  upgrade: 'Upgrade fasilitas',
+  story: 'Cerita & misi',
+  cleanliness: 'Kebersihan kos',
+  satisfaction: 'Kepuasan penghuni',
+};
+
+export interface RatingLossReason {
+  source: RatingSource;
+  label: string;
+  /** Total penurunan (negatif), mis. -0.34. */
+  total: number;
+  /** Berapa kali terjadi minggu ini. */
+  count: number;
+}
 
 export interface ReportDayTransaction {
   id: string;
@@ -23,6 +42,8 @@ export interface WeeklyReportDay {
   expense: number;
   tasksDone: number;
   tasksTotal: number;
+  /** Total penurunan rating pada hari itu (negatif, 0 bila tidak ada). */
+  ratingLoss: number;
   transactions: readonly ReportDayTransaction[];
 }
 
@@ -42,12 +63,14 @@ export interface WeeklyReport {
   tasksDoneTotal: number;
   complaintsResolvedTotal: number;
   ratingChange: number;
+  /** Penyebab penurunan rating minggu ini, terbesar dulu. */
+  ratingLossReasons: readonly RatingLossReason[];
   hasData: boolean;
   key: string;
 }
 
 export type WeeklyReportInput = Pick<GameState, 'day' | 'rating'> &
-  Partial<Pick<GameState, 'bankHistory' | 'dailyChores' | 'dailyReportHistory' | 'story'>>;
+  Partial<Pick<GameState, 'bankHistory' | 'dailyChores' | 'dailyReportHistory' | 'story' | 'ratingEvents'>>;
 
 export type DailyReportRecordInput = Pick<GameState, 'day' | 'rating' | 'dailyReportHistory'> &
   Partial<Pick<GameState, 'dailyChores' | 'story'>>;
@@ -111,6 +134,21 @@ export function buildWeeklyReport(state: WeeklyReportInput, weekOffset = 0): Wee
   let incomeTotal = 0;
   let expenseTotal = 0;
   let tasksDoneTotal = 0;
+
+  // Penurunan rating minggu ini: per hari untuk rincian, per sumber untuk alasan.
+  const ratingLossByDay = new Map<number, number>();
+  const lossBySource = new Map<RatingSource, { total: number; count: number }>();
+  const ratingEvents: readonly RatingEvent[] = state.ratingEvents ?? [];
+  for (let i = 0; i < ratingEvents.length; i++) {
+    const ev = ratingEvents[i];
+    if (ev.day < startDay || ev.day > endDay || ev.delta >= 0) continue;
+    ratingLossByDay.set(ev.day, (ratingLossByDay.get(ev.day) ?? 0) + ev.delta);
+    const agg = lossBySource.get(ev.source) ?? { total: 0, count: 0 };
+    agg.total += ev.delta;
+    agg.count += 1;
+    lossBySource.set(ev.source, agg);
+  }
+
   for (let d = startDay; d <= lastDay; d++) {
     const txs = txByDay.get(d) ?? [];
     let income = 0;
@@ -124,7 +162,15 @@ export function buildWeeklyReport(state: WeeklyReportInput, weekOffset = 0): Wee
     incomeTotal += income;
     expenseTotal += expense;
     tasksDoneTotal += tasksDone;
-    days.push({ day: d, income, expense, tasksDone, tasksTotal, transactions: txs });
+    days.push({
+      day: d,
+      income,
+      expense,
+      tasksDone,
+      tasksTotal,
+      ratingLoss: Math.round((ratingLossByDay.get(d) ?? 0) * 100) / 100,
+      transactions: txs,
+    });
   }
 
   // Keluhan yang tuntas di minggu ini = selisih capaian kumulatif tiap hari.
@@ -154,8 +200,25 @@ export function buildWeeklyReport(state: WeeklyReportInput, weekOffset = 0): Wee
   const ratingChange =
     baselineRating !== null && endRating !== null ? Math.round((endRating - baselineRating) * 100) / 100 : 0;
 
+  const ratingLossReasons: RatingLossReason[] = [];
+  for (const [source, agg] of lossBySource) {
+    ratingLossReasons.push({
+      source,
+      label: RATING_SOURCE_LABEL[source],
+      total: Math.round(agg.total * 100) / 100,
+      count: agg.count,
+    });
+  }
+  ratingLossReasons.sort((a, b) => a.total - b.total);
+  const ratingLossTotal = ratingLossReasons.reduce((sum, r) => sum + r.total, 0);
+
   const hasData =
-    incomeTotal > 0 || expenseTotal > 0 || tasksDoneTotal > 0 || complaintsResolvedTotal > 0 || ratingChange !== 0;
+    incomeTotal > 0 ||
+    expenseTotal > 0 ||
+    tasksDoneTotal > 0 ||
+    complaintsResolvedTotal > 0 ||
+    ratingChange !== 0 ||
+    ratingLossReasons.length > 0;
 
   return {
     weekIndex,
@@ -171,7 +234,8 @@ export function buildWeeklyReport(state: WeeklyReportInput, weekOffset = 0): Wee
     tasksDoneTotal,
     complaintsResolvedTotal,
     ratingChange,
+    ratingLossReasons,
     hasData,
-    key: `${weekIndex}:${lastDay}:${incomeTotal}:${expenseTotal}:${tasksDoneTotal}:${complaintsResolvedTotal}:${ratingChange}:${days.length}`,
+    key: `${weekIndex}:${lastDay}:${incomeTotal}:${expenseTotal}:${tasksDoneTotal}:${complaintsResolvedTotal}:${ratingChange}:${ratingLossTotal}:${days.length}`,
   };
 }

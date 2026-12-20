@@ -5,7 +5,7 @@ import { renderSettingsModalHtml, type SettingsContentInput } from '../src/ui/se
 function input(overrides: Partial<SettingsContentInput> = {}): SettingsContentInput {
   return {
     activeTab: 'audio',
-    audio: { master: 0.8, sfx: 0.5, bgm: 0.25, muted: false },
+    audio: { master: 0.8, sfx: 0.5, bgm: 0.25, ambience: 0.6, muted: false },
     kosName: 'Kos Berkah',
     cameraMode: 'isometric',
     graphicsLite: false,
@@ -33,6 +33,8 @@ test('audio tab renders volume percentages and mute state', () => {
   assert.match(html, /Volume Utama \(Master\)<\/span>\s*<span id="lbl-vol-master">80%/);
   assert.match(html, /id="lbl-vol-sfx">50%/);
   assert.match(html, /id="lbl-vol-bgm">25%/);
+  assert.match(html, /Suasana Sekitar \(Ambience\)<\/span>\s*<span id="lbl-vol-amb">60%/);
+  assert.match(html, /id="rng-amb"/);
   assert.match(html, /Suara: NYALA/);
   assert.match(renderSettingsModalHtml(input({ audio: { ...input().audio, muted: true } })), /Suara: MATI/);
 });

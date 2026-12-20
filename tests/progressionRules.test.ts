@@ -19,6 +19,7 @@ import {
   getUpgradeRequirements,
   groundFloorFurnitureComplete,
   groundFloorFullyOccupied,
+  getBlockChallenge,
   hasKosGuard,
   isBuildingPainted,
   isHiddenUpgrade,
@@ -260,4 +261,33 @@ test('aturan renovasi berjenjang: Cat membuka Taman; Lt.2 penuh membuka Fasad Me
   assert.equal(isHiddenUpgrade('mcb_baru'), true);
   assert.equal(isHiddenUpgrade('wifi_pro'), false);
   assert.equal(isHiddenUpgrade('rak_sepatu'), false);
+});
+
+test('tantangan blok: Blok A standar nyaman, Blok B wajib kelas VIP', () => {
+  const st = createInitialState();
+  const a0 = getBlockChallenge(st, 'A');
+  assert.equal(a0.rooms, 3);
+  assert.equal(a0.done, false);
+
+  for (const id of [101, 102, 103]) fillRoom(st, id);
+  furnishEssentials(st, [101, 102, 103]);
+  const a1 = getBlockChallenge(st, 'A');
+  assert.equal(a1.progress, 3);
+  assert.equal(a1.done, true);
+
+  st.rooms.push(createRoom(301, 1, 'B', false, false), createRoom(302, 1, 'B', false, false));
+  fillRoom(st, 301);
+  furnishEssentials(st, [301]);
+  const b1 = getBlockChallenge(st, 'B', 1);
+  assert.equal(b1.rooms, 2);
+  assert.equal(b1.occupied, 1);
+  assert.equal(b1.vipRooms, 0, 'kasur biasa belum dihitung VIP');
+  assert.equal(b1.done, false);
+
+  const room301 = st.rooms.find((r) => r.id === 301);
+  assert.ok(room301);
+  room301.furniture.ac = true;
+  const b2 = getBlockChallenge(st, 'B', 1);
+  assert.equal(b2.vipRooms, 1);
+  assert.equal(b2.progress, 1);
 });

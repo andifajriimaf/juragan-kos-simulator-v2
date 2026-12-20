@@ -162,20 +162,26 @@ test('polite reminder delay stays inside its configured range', () => {
   assert.equal(politePayDelayDays(0.999999), c.politePayDelayMaxDays);
 });
 
-test('rating gains are slowed by source, losses are not', () => {
+test('rating gains are slowed by source, losses are damped but still felt', () => {
   const raw = 0.5;
   const routine = applyRatingDelta(3.0, raw, 'routine') - 3.0;
   const story = applyRatingDelta(3.0, raw, 'story') - 3.0;
   assert.ok(routine > 0 && routine < raw);
   assert.ok(story > routine);
 
-  assert.equal(applyRatingDelta(4.5, -0.2, 'story'), 4.3);
+  // Penurunan tidak lagi 100% penuh (rem darurat tycoon).
+  const loss = +(4.5 - applyRatingDelta(4.5, -0.2, 'story')).toFixed(2);
+  assert.equal(loss, 0.17);
 });
 
-test('gains are damped above 4.0 stars and the rating stays in 1..5', () => {
-  const low = applyRatingDelta(3.99, 0.5) - 3.99;
-  const high = applyRatingDelta(4.0, 0.5) - 4.0;
-  assert.ok(high < low);
+test('losses slow down further below the soft floor and never leave 1..5', () => {
+  const normalLoss = 3.0 - applyRatingDelta(3.0, -0.2);
+  const lowLoss = 2.0 - applyRatingDelta(2.0, -0.2);
+  assert.ok(lowLoss < normalLoss, 'penurunan di rating rendah lebih kecil');
+
+  const lowGain = applyRatingDelta(3.99, 0.5) - 3.99;
+  const highGain = applyRatingDelta(4.0, 0.5) - 4.0;
+  assert.ok(highGain < lowGain, 'kenaikan di atas 4.0 lebih kecil');
 
   assert.equal(applyRatingDelta(4.99, 5), 5);
   assert.equal(applyRatingDelta(1.01, -5), 1);

@@ -51,7 +51,7 @@ test('applyTextScaleToBody toggles only the matching body class', () => {
 test('settings modal renders all textScale buttons in Kos tab', () => {
   const html = renderSettingsModalHtml({
     activeTab: 'kos',
-    audio: { master: 1, sfx: 1, bgm: 0.5, muted: false },
+    audio: { master: 1, sfx: 1, bgm: 0.5, ambience: 0.7, muted: false },
     kosName: 'Kos Berkah',
     cameraMode: 'isometric',
     graphicsLite: false,

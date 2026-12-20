@@ -3,6 +3,7 @@ import type { AudioCore, FootstepSurface } from './core.ts';
 /** One-shot gameplay sound effects. */
 export class SoundEffects {
   protected readonly core: AudioCore;
+  private lastAlertAt = 0;
 
   constructor(core: AudioCore) {
     this.core = core;
@@ -130,6 +131,11 @@ export class SoundEffects {
   }
 
   playAlert() {
+    // Alert beruntun (tagihan, peringatan, dll.) diberi jeda minimum agar tidak menumpuk
+    // menjadi derau; yang terlewat tetap terlihat lewat toast visual.
+    const now = performance.now();
+    if (now - this.lastAlertAt < 450) return;
+    this.lastAlertAt = now;
     this.core.tone(520, 0.12, 'sine', 0.1, 0);
     this.core.tone(390, 0.18, 'sine', 0.1, 0.13);
   }

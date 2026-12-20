@@ -127,14 +127,21 @@ export const ECONOMY_CONFIG = {
     ratingMax: 4.35,
   },
 
-  /** Perlambat kenaikan rating (naik pelan, turun cepat) */
+  /** Perlambat kenaikan rating (naik pelan, turun tetap terasa, tapi tidak menghukum buta) */
   ratingPacing: {
     routineGainScale: 0.12, // Aksi rutin (sapu/lampu/layani) naik tipis sekali
     upgradeGainScale: 0.18, // Upgrade/furnitur jauh lebih lambat dari sebelumnya
     storyArcGainScale: 0.85, // Sumber utama naik rating: arc cerita selesai
     cleanlinessGainScale: 0.65,
     satisfactionGainScale: 0.7,
-    lossScale: 1.0, // Turun tetap cepat / penuh
+    // Rem darurat tycoon: penurunan tetap terasa, tapi tidak lagi 100% penuh.
+    lossScale: 0.85,
+    // Di bawah ambang ini penurunan makin pelan supaya spiral tidak mengunci pemain.
+    lowRatingSoftFloor: 2.5,
+    lowRatingLossScale: 0.6,
+    // Batas keras rating: tidak pernah di luar 1.0-5.0 walau ada banyak penalti sekaligus.
+    minRating: 1.0,
+    maxRating: 5.0,
   },
 
   /** Efek Rating Bertingkat */
@@ -253,9 +260,14 @@ export function politePayDelayDays(randomValue: number): number {
 
 export type RatingSource = 'routine' | 'upgrade' | 'story' | 'cleanliness' | 'satisfaction';
 
+/** Batas entri log penurunan rating yang disimpan di save (alasan di Laporan Mingguan). */
+export const RATING_EVENT_MAX = 60;
+
 /**
  * Apply a rating change: gains are slowed per source and damped above 4.0★,
- * losses stay full strength. Result is clamped to 1.0–5.0 and rounded to 2 decimals.
+ * losses keep their weight but are no longer applied in full and slow down
+ * further below the soft floor (emergency brake). Result is clamped to the
+ * configured min/max and rounded to 2 decimals.
  */
 export function applyRatingDelta(currentRating: number, delta: number, source: RatingSource = 'routine'): number {
   const rp = ECONOMY_CONFIG.ratingPacing;
@@ -275,8 +287,10 @@ export function applyRatingDelta(currentRating: number, delta: number, source: R
     scaled = Math.max(0.01, delta * mult * highRatingDamp);
   } else {
     scaled = delta * rp.lossScale;
+    // Rem darurat: penurunan diperlambat lagi saat rating sudah rendah.
+    if (currentRating < rp.lowRatingSoftFloor) scaled *= rp.lowRatingLossScale;
   }
-  return Math.max(1.0, Math.min(5.0, +(currentRating + scaled).toFixed(2)));
+  return Math.max(rp.minRating, Math.min(rp.maxRating, +(currentRating + scaled).toFixed(2)));
 }
 
 export interface RatingTierInfo {

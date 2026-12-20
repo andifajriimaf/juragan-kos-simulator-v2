@@ -103,6 +103,36 @@ test('ringkasan mingguan menjumlah pemasukan, pengeluaran, tugas, keluhan, & per
   assert.equal(day9.expense, 50_000);
 });
 
+test('penurunan rating punya alasan per sumber di laporan mingguan', () => {
+  const st = createInitialState();
+  st.day = 9;
+  st.ratingEvents = [
+    { day: 8, delta: -0.1, source: 'satisfaction' },
+    { day: 8, delta: -0.05, source: 'routine' },
+    { day: 9, delta: -0.2, source: 'satisfaction' },
+    { day: 2, delta: -0.3, source: 'story' }, // di luar minggu ini
+  ];
+
+  const report = buildWeeklyReport(st, 0);
+  assert.equal(report.ratingLossReasons.length, 2);
+  // Terbesar dulu: kepuasan penghuni -0,30 lalu rutinitas -0,05.
+  assert.equal(report.ratingLossReasons[0].source, 'satisfaction');
+  assert.equal(report.ratingLossReasons[0].label, 'Kepuasan penghuni');
+  assert.equal(report.ratingLossReasons[0].total, -0.3);
+  assert.equal(report.ratingLossReasons[0].count, 2);
+  assert.equal(report.ratingLossReasons[1].total, -0.05);
+  assert.equal(report.hasData, true);
+
+  const day8 = report.days.find((d) => d.day === 8);
+  const day9 = report.days.find((d) => d.day === 9);
+  assert.equal(day8?.ratingLoss, -0.15);
+  assert.equal(day9?.ratingLoss, -0.2);
+
+  const html = renderReportTab(st, { weekOffset: 0, selectedDay: null });
+  assert.match(html, /Kepuasan penghuni/);
+  assert.match(html, /Rutinitas &amp; perawatan kos/);
+});
+
 test('riwayat harian dicatat sekali per hari, dibatasi 56 hari, & reset minggu kosong', () => {
   const st = createInitialState();
   st.day = 3;

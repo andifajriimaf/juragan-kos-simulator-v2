@@ -253,6 +253,77 @@ export function totalLaundryServed(state: GameState): number {
   return Math.max(state.story?.laundryServedCount ?? 0, state.laundry?.todayCustomersServed ?? 0);
 }
 
+export type BlockId = 'A' | 'B';
+
+/**
+ * Tantangan ringan per blok supaya ekspansi bukan sekadar "+3 kamar".
+ * Blok A mengejar standar nyaman, Blok B mengejar kelas VIP.
+ */
+export interface BlockChallengeStatus {
+  block: BlockId;
+  floor: 1 | 2 | 'all';
+  title: string;
+  description: string;
+  rooms: number;
+  occupied: number;
+  essentialsComplete: number;
+  /** Kamar terisi yang ber-AC atau Springbed (khusus makna VIP Blok B). */
+  vipRooms: number;
+  /** Kamar yang memenuhi syarat tantangan blok ini. */
+  progress: number;
+  target: number;
+  done: boolean;
+}
+
+const BLOCK_CHALLENGE_COPY: Record<BlockId, { title: string; description: string }> = {
+  A: {
+    title: 'Standar Nyaman Blok A',
+    description: 'Setiap kamar terisi dan lengkap 5 kebutuhan pokok.',
+  },
+  B: {
+    title: 'Kelas VIP Blok B',
+    description: 'Setiap kamar VIP terisi, lengkap 5 pokok, dan ber-AC atau Springbed.',
+  },
+};
+
+/** Status tantangan satu blok (opsional difilter per lantai). Murni, tanpa DOM/Three.js. */
+export function getBlockChallenge(
+  state: GameState,
+  block: BlockId,
+  floor: 1 | 2 | 'all' = 'all',
+): BlockChallengeStatus {
+  const rooms = state.rooms.filter(
+    (r) => (r.block ?? 'A') === block && (floor === 'all' || r.floor === floor),
+  );
+  let occupied = 0;
+  let essentialsComplete = 0;
+  let vipRooms = 0;
+  let progress = 0;
+  for (const room of rooms) {
+    const isOccupied = room.tenant !== null;
+    const essentials = roomEssentialsCount(room);
+    const isVip = Boolean(room.furniture?.ac || room.furniture?.kasur_mewah);
+    if (isOccupied) occupied += 1;
+    if (essentials >= ESSENTIAL_FURNITURE_COUNT) essentialsComplete += 1;
+    if (isOccupied && isVip) vipRooms += 1;
+    if (isOccupied && essentials >= ESSENTIAL_FURNITURE_COUNT && (block === 'A' || isVip)) progress += 1;
+  }
+  const copy = BLOCK_CHALLENGE_COPY[block];
+  return {
+    block,
+    floor,
+    title: copy.title,
+    description: copy.description,
+    rooms: rooms.length,
+    occupied,
+    essentialsComplete,
+    vipRooms,
+    progress,
+    target: Math.max(1, rooms.length),
+    done: rooms.length > 0 && progress >= rooms.length,
+  };
+}
+
 /** Syarat Upgrade Laundry Premium: Laundry dibuka + Mbak Rini direkrut + minimal 10 pelanggan dilayani. */
 export function canUpgradeLaundryMewah(state: GameState): boolean {
   return (

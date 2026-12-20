@@ -19,7 +19,7 @@ export interface SettingsSaveSlotInfo {
 
 export interface SettingsContentInput {
   activeTab: SettingsTab;
-  audio: { master: number; sfx: number; bgm: number; muted: boolean };
+  audio: { master: number; sfx: number; bgm: number; ambience: number; muted: boolean };
   kosName: string;
   cameraMode: string;
   graphicsLite: boolean;
@@ -105,6 +105,13 @@ function renderSettingsAudioTab(input: SettingsContentInput): string {
               <span id="lbl-vol-bgm">${Math.round(s.bgm * 100)}%</span>
             </div>
             <input id="rng-bgm" type="range" min="0" max="100" value="${Math.round(s.bgm * 100)}" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-top">
+              <span>Suasana Sekitar (Ambience)</span>
+              <span id="lbl-vol-amb">${Math.round(s.ambience * 100)}%</span>
+            </div>
+            <input id="rng-amb" type="range" min="0" max="100" value="${Math.round(s.ambience * 100)}" />
           </div>
         </div>
         <div class="setting-card">

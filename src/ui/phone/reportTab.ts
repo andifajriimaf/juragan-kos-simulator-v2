@@ -26,6 +26,12 @@ export function renderReportTab(st: GameState, view: ReportTabView): string {
   const taskSlots = report.days.length * (report.days[0]?.tasksTotal ?? 4);
   const ratingPct = report.ratingChange;
   const ratingText = `${ratingPct > 0 ? '+' : ratingPct < 0 ? '−' : ''}${Math.abs(ratingPct).toFixed(2)}★`;
+  const lossRows = report.ratingLossReasons
+    .map(
+      (r) =>
+        `<span class="report-stat down" title="${r.count} kali turun">▼ ${escapeHtml(r.label)} ${r.total.toFixed(2).replace('.', ',')}★</span>`
+    )
+    .join('');
 
   const dayCards = report.days
     .map((d) => {
@@ -52,6 +58,7 @@ export function renderReportTab(st: GameState, view: ReportTabView): string {
               <span class="report-day-out">−${formatRp(d.expense)}</span>
             </span>
             <span class="report-day-tasks" title="Tugas harian selesai">✓ ${d.tasksDone}/${d.tasksTotal}</span>
+            ${d.ratingLoss < 0 ? `<span class="report-day-tasks" title="Penurunan rating hari ini">★ ${d.ratingLoss.toFixed(2).replace('.', ',')}</span>` : ''}
           </button>
           ${detail}
         </div>`;
@@ -86,6 +93,7 @@ export function renderReportTab(st: GameState, view: ReportTabView): string {
             <span class="report-stat">🔧 ${report.complaintsResolvedTotal} keluhan</span>
             <span class="report-stat ${ratingPct > 0 ? 'up' : ratingPct < 0 ? 'down' : ''}">★ ${ratingText}</span>
           </div>
+          ${lossRows ? `<div class="report-stats-row">${lossRows}</div>` : ''}
         </div>
         ${
           report.hasData

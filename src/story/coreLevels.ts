@@ -4,7 +4,7 @@
 import type { GameState } from '../types';
 import type { StoryChapter } from './story.ts';
 import { ensureStoryProgress, makeChapter } from './story.ts';
-import { roomEssentialsCount } from '../game/progressionRules.ts';
+import { getBlockChallenge, roomEssentialsCount } from '../game/progressionRules.ts';
 
 /** Kamar Blok A pada satu lantai. */
 function blockARooms(st: GameState, floor: 1 | 2): GameState['rooms'] {
@@ -406,6 +406,12 @@ export const CORE_LEVELS: StoryChapter[] = [
         progressText: (st) => `${Math.min(6, ensureStoryProgress(st).completedSideStories.length)}/6`,
         isDone: (st) => ensureStoryProgress(st).completedSideStories.length >= 6,
       },
+      {
+        id: 'l15_block_a',
+        label: 'Tantangan Blok A: 5 dari 6 kamar lengkap 5 kebutuhan pokok',
+        progressText: (st) => `${Math.min(5, getBlockChallenge(st, 'A').essentialsComplete)}/5`,
+        isDone: (st) => getBlockChallenge(st, 'A').essentialsComplete >= 5,
+      },
     ],
   }),
 ];
@@ -429,6 +435,12 @@ export const EXPANSION_LEVELS: Record<number, StoryChapter> = {
         label: 'Beli Lahan Baru Blok B (jalan ke trotoar kanan kos & klik papan TANAH DIJUAL)',
         progressText: (st) => (st.upgrades.lahan_baru ? '1/1' : '0/1'),
         isDone: (st) => Boolean(st.upgrades.lahan_baru),
+      },
+      {
+        id: 'l20_vip',
+        label: 'Tantangan Blok B: isi minimal 1 kamar VIP (301–303)',
+        progressText: (st) => `${Math.min(1, getBlockChallenge(st, 'B', 1).occupied)}/1`,
+        isDone: (st) => getBlockChallenge(st, 'B', 1).occupied >= 1,
       },
     ],
   }),
@@ -463,6 +475,12 @@ export const EXPANSION_LEVELS: Record<number, StoryChapter> = {
         label: 'Bangun Ekspansi Lantai 2 Blok B (HP → Renovasi → Ekspansi)',
         progressText: (st) => (st.upgrades.blok_b_lantai_2 ? '1/1' : '0/1'),
         isDone: (st) => Boolean(st.upgrades.blok_b_lantai_2),
+      },
+      {
+        id: 'l40_vip',
+        label: 'Tantangan VIP Lantai 2: isi minimal 1 kamar (401–403)',
+        progressText: (st) => `${Math.min(1, getBlockChallenge(st, 'B', 2).occupied)}/1`,
+        isDone: (st) => getBlockChallenge(st, 'B', 2).occupied >= 1,
       },
     ],
   }),

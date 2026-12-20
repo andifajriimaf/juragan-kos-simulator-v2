@@ -5,6 +5,7 @@ export interface AudioSettings {
   master: number; // 0..1
   sfx: number; // 0..1
   bgm: number; // 0..1
+  ambience: number; // 0..1 — bus suasana (hujan, burung, lalu lintas) punya volume sendiri
 }
 
 export type FootstepSurface = 'tile' | 'road' | 'grass';
@@ -20,12 +21,14 @@ export class AudioCore {
   private ambienceBus: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private bgmDucked = false;
+  private resumeRetryTimer: number | null = null;
 
   public settings: AudioSettings = {
     muted: false,
     master: 0.8,
     sfx: 0.85,
     bgm: 0.45,
+    ambience: 0.7,
   };
 
   constructor() {
@@ -85,6 +88,14 @@ export class AudioCore {
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
+      // Beberapa browser menolak resume percobaan pertama walau dipicu gesture pengguna;
+      // jadwalkan satu retry singkat agar audio tetap hidup setelah gesture pertama.
+      if (this.resumeRetryTimer === null) {
+        this.resumeRetryTimer = window.setTimeout(() => {
+          this.resumeRetryTimer = null;
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        }, 400);
+      }
     }
     return this.ctx;
   }
@@ -107,9 +118,8 @@ export class AudioCore {
 
   effectiveAmbienceVol(base: number): number {
     if (this.settings.muted) return 0;
-    // Dedicated ambience level stays alive even when BGM music is muted (scales with master * sfx/bgm floor)
-    const ambScale = Math.max(this.settings.sfx * 0.72, this.settings.bgm);
-    return base * this.settings.master * ambScale;
+    // Slider ambience sendiri: suasana tetap hidup meski musik (BGM) dimatikan pemain.
+    return base * this.settings.master * this.settings.ambience;
   }
 
   getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -254,6 +264,10 @@ export class AudioCore {
 
   /** Close the AudioContext and drop every node that belonged to it. */
   dispose() {
+    if (this.resumeRetryTimer !== null) {
+      window.clearTimeout(this.resumeRetryTimer);
+      this.resumeRetryTimer = null;
+    }
     if (this.ctx) {
       if (this.ctx.state !== 'closed') this.ctx.close().catch(() => {});
       this.ctx = null;

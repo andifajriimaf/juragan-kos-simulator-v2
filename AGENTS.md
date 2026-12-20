@@ -4,15 +4,16 @@ File ini adalah panduan kerja bersama untuk semua AI coding agent yang mengerjak
 
 ---
 
-## ⛔ STATUS: DIBEKUKAN (FROZEN) — per 12 Desember 2026
+## ✅ STATUS CLONE LOKAL: AKTIF DIKERJAKAN — per 19 Desember 2026 (izin pemilik)
 
-**Repo ini sedang di-keep/dibekukan atas permintaan pemilik.** Pemilik sedang mengerjakan/mengupdate hal lain dan tidak ingin repo ini tersentuh dulu, agar tidak ada perubahan yang tidak disengaja (pengalaman: revert massal & senggolan antar-agen).
+Aturan pembekuan upstream (`kept-2026-12-12`) tetap berlaku untuk repo GitHub aslinya. **Clone lokal ini** (di bawah `C:\Users\MII\OpenBot\Shared\juragan-kos-simulator`) boleh dikerjakan tim agent:
 
-Aturan selama beku:
-- **JANGAN edit kode, jangan commit, jangan push** ke repo ini — kecuali pemilik secara eksplisit meminta perubahan tertentu di percakapan saat itu juga.
-- Jangan jalankan perintah destruktif apa pun (revert massal, cherry-pick, reset) tanpa diminta eksplisit.
-- Keadaan aman terakhir ditandai git tag **`kept-2026-12-12`** (dan commit terakhir di `main` saat pembekuan). Kode yang di luar itu dianggap bukan milik repo ini.
-- Pembekuan dicabut hanya oleh pemilik ("lanjutkan lagi"/"unfreeze").
+- Edit file di clone lokal **diizinkan**.
+- **JANGAN push, fetch-rebase paksa, atau mengubah remote**; `push` sudah dinonaktifkan di clone ini.
+- Commit lokal boleh bila diperlukan untuk titik simpan, dengan pesan jelas.
+- Jangan jalankan perintah destruktif (revert massal, reset --hard, cherry-pick lintas cabang) tanpa diminta eksplisit.
+- Jalankan `npm ci` paling banyak satu agent pada satu waktu agar `node_modules` tidak rusak; sesi lain cukup edit + lapor.
+- Tetap ikuti semua standar engineering di bawah (strict TypeScript, zero allocation render loop, verifikasi build/test sebelum lapor selesai).
 
 ---
 
